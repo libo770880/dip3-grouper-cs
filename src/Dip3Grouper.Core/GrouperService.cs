@@ -76,6 +76,50 @@ public static class GrouperService
     // 批量分组
     // ==================================================================
 
+    /// <summary>读取从 Excel 粘贴的 TSV，或逐行 JSON 病案。</summary>
+    public static List<Dictionary<string, JsonElement>> ParseBatchText(string text)
+    {
+        var lines = (text ?? "").Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None)
+            .Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+        if (lines.Length == 0) throw new InvalidOperationException("请先粘贴病案数据。");
+
+        if (lines[0].TrimStart().StartsWith('{'))
+        {
+            var rows = new List<Dictionary<string, JsonElement>>();
+            for (var i = 0; i < lines.Length; i++)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(lines[i]);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    var row = new Dictionary<string, JsonElement>();
+                    foreach (var property in doc.RootElement.EnumerateObject())
+                        row[property.Name] = property.Value.Clone();
+                    rows.Add(row);
+                }
+                catch (JsonException ex)
+                {
+                    throw new InvalidOperationException($"第 {i + 1} 条数据不是有效的 JSON 对象。", ex);
+                }
+            }
+            return rows;
+        }
+
+        if (lines.Length < 2) throw new InvalidOperationException("请粘贴列名和至少一条病案。");
+        var headers = lines[0].Split('\t').Select(h => h.Trim().TrimStart('\uFEFF')).ToArray();
+        var result = new List<Dictionary<string, JsonElement>>();
+        foreach (var line in lines.Skip(1))
+        {
+            // 保留行首和行尾的空单元格，分列之后再去掉字段两端的空白。
+            var cells = line.Split('\t');
+            var row = new Dictionary<string, object>();
+            for (var i = 0; i < headers.Length; i++)
+                if (headers[i].Length != 0) row[headers[i]] = i < cells.Length ? cells[i].Trim() : "";
+            result.Add(ToJsonDict(row));
+        }
+        return result;
+    }
+
     /// <summary>批量分组结果行（序列化后与既有 Web JSON 契约一致）</summary>
     public sealed class BatchItem
     {

@@ -167,7 +167,7 @@
   <FontFamily x:Key="Font.Mono">Consolas, Courier New</FontFamily>
 
   <!-- ============ 阴影（用 DropShadow 近似 CSS box-shadow） ============ -->
-  <DropShadowEffect x:Key="E.Card" BlurRadius="10" ShadowDepth="1" Direction="270"
-                    Color="#17212e" Opacity="0.10" />
+  <DropShadowEffect x:Key="E.Card" BlurRadius="0" ShadowDepth="0" Direction="270"
+                    Color="#000000" Opacity="0" />
 
 </ResourceDictionary>

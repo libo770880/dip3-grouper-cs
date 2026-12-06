@@ -127,7 +127,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource B.Accent}" />
   </Style>
 
-  <!-- 顶部导航（前台四个页签：文字 + 底部指示条） -->
+  <!-- 前台工作台导航 -->
   <Style x:Key="Nav.Top" TargetType="RadioButton">
     <Setter Property="FontFamily" Value="{StaticResource Font.UI}" />
     <Setter Property="FontSize" Value="14" />
@@ -139,16 +139,15 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Grid Background="Transparent">
+          <Border x:Name="tabSurface" Margin="2,8" CornerRadius="8"
+                  BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
             <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
-            <Border x:Name="bar" Height="3" VerticalAlignment="Bottom" Margin="16,0"
-                    CornerRadius="2" Background="Transparent" />
-          </Grid>
+          </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
               <Setter Property="Foreground" Value="{DynamicResource B.Accent}" />
               <Setter Property="FontWeight" Value="SemiBold" />
-              <Setter TargetName="bar" Property="Background" Value="{DynamicResource B.Accent}" />
+              <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource B.AccentSoft}" />
             </Trigger>
             <MultiTrigger>
               <MultiTrigger.Conditions>
@@ -156,7 +155,11 @@
                 <Condition Property="IsChecked" Value="False" />
               </MultiTrigger.Conditions>
               <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+              <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource B.HoverBg}" />
             </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="tabSurface" Property="BorderBrush" Value="{DynamicResource B.Accent}" />
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -954,7 +957,7 @@
   <!-- 页面主标题 -->
   <Style x:Key="PageTitle" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource Font.UI}" />
-    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontSize" Value="20" />
     <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
   </Style>

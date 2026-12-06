@@ -57,7 +57,7 @@ public partial class SingleGroupView : UserControl
             };
         }
 
-        AgeUnit.ItemsSource = new[] { "岁", "月", "天" };
+        AgeUnit.ItemsSource = new[] { "岁", "月", "天", "小时" };
         AgeUnit.SelectedIndex = 0;
 
         RenderEmpty();
@@ -87,6 +87,7 @@ public partial class SingleGroupView : UserControl
         DiagOther.Text = "";
         ProcOther.Text = "";
         AgeBox.Text = "45";
+        AgeUnit.SelectedIndex = 0;
         BirthWeight.Text = "";
         UseMapping.IsChecked = false;
         DoGroup();
@@ -103,6 +104,7 @@ public partial class SingleGroupView : UserControl
         BirthWeight.Text = "";
         AgeUnit.SelectedIndex = 0;
         UseMapping.IsChecked = false;
+        FormError.Visibility = Visibility.Collapsed;
         RenderEmpty();
         DiagMain.Focus();
     }
@@ -125,10 +127,12 @@ public partial class SingleGroupView : UserControl
         var mainProc = (ProcMain.Text ?? "").Trim();
         if (mainDiag.Length == 0 && mainProc.Length == 0)
         {
-            MessageBox.Show("请至少填写主要诊断编码或主要手术操作编码", "DIP 3.0 分组器",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            FormError.Text = "请至少填写主要诊断或主要手术操作。";
+            FormError.Visibility = Visibility.Visible;
+            DiagMain.Focus();
             return;
         }
+        FormError.Visibility = Visibility.Collapsed;
 
         var payload = new Dictionary<string, object>();
         if (mainDiag.Length > 0) payload["mainDiag"] = mainDiag;
@@ -154,6 +158,7 @@ public partial class SingleGroupView : UserControl
             var kase = GrouperEngine.ReadCase(GrouperService.ToJsonDict(payload));
             var result = GrouperService.Group(App.State, kase, UseMapping.IsChecked == true, withTrace: true);
             ResultHost.Content = BuildResult(result);
+            ResultScroll.ScrollToTop();
         }
         catch (Exception ex)
         {
@@ -162,7 +167,7 @@ public partial class SingleGroupView : UserControl
         finally
         {
             BtnGroup.IsEnabled = wasEnabled;
-            BtnGroup.Content = "分 组";
+            BtnGroup.Content = "开始分组";
         }
     }
 
@@ -172,25 +177,40 @@ public partial class SingleGroupView : UserControl
 
     private void RenderEmpty()
     {
-        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        // 结果卡现在占满剩余高度：把空态提示在视口内垂直居中
-        if (ResultHost.Parent is ScrollViewer sv)
-            sp.SetBinding(HeightProperty, new System.Windows.Data.Binding("ViewportHeight") { Source = sv });
-        sp.Children.Add(new TextBlock
+        var center = new Grid { MinHeight = 155 };
+        center.SetBinding(MinHeightProperty, new System.Windows.Data.Binding("ViewportHeight") { Source = ResultScroll });
+        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 20, 12, 20) };
+        var mark = new Border
         {
-            Text = "📋",
-            FontSize = 34,
-            Opacity = 0.5,
+            CornerRadius = new CornerRadius(13),
+            Width = 52,
+            Height = 52,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 12),
-        });
+            Child = new TextBlock
+            {
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                Text = "\uE8A5",
+                FontSize = 23,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }.ThFg("B.Accent")
+        }.ThBg("B.AccentSoft");
+        sp.Children.Add(mark);
         sp.Children.Add(new TextBlock
         {
-            Text = "填写左侧信息后点击「分 组」，或点「填入示例」先看一条结果",
-            FontSize = 13.5,
+            Text = "等待分组", FontSize = 17, FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 7)
+        }.ThFg("B.Text"));
+        sp.Children.Add(new TextBlock
+        {
+            Text = "填写主要诊断或主要手术操作后开始分组。\n首次使用？选择「填入示例」查看完整结果。",
+            FontSize = 13, LineHeight = 21, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
         }.ThFg("B.Muted"));
-        ResultHost.Content = sp;
+        center.Children.Add(sp);
+        ResultHost.Content = center;
+        ResultScroll.ScrollToTop();
     }
 
     private UIElement BuildError(string message)

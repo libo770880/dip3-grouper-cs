@@ -980,12 +980,107 @@
   .zgw-src .t { font-size: 12px; font-weight: 600; }
   .zgw-src p { margin: 3px 0 0; font-size: 11px; line-height: 1.7; color: var(--muted); }
   .zgw-stat { font-size: 12px; color: var(--muted); white-space: nowrap; margin-left: auto; }
+
+  /* 工作台布局；沿用主题变量，所有视图共享导航和页面节奏。 */
+  :root { --nav-h: 66px; }
+  .navbar { position: sticky; height: auto; background: var(--card); }
+  body { padding-top: 0; }
+  .nav-inner { min-height: var(--nav-h); height: auto; gap: 12px; }
+  .nav-logo { margin-right: 8px; }
+  .nav-logo .logo-box { width: 37px; height: 37px; }
+  .nav-links { height: auto; gap: 3px; min-width: 0; }
+  .nav-links button { height: 39px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+  .nav-links button::after { display: none; }
+  .nav-links button.active { background: var(--accent-soft); color: var(--accent-hover); }
+  .nav-right { gap: 6px; }
+  .wrap { padding-top: 24px; }
+  .panel { min-width: 0; }
+  #panelSingle { padding: 0; border: 0; background: none; box-shadow: none; }
+  .page-title h2 { font-size: 25px; }
+  .page-title .desc { white-space: normal; }
+  .work-hero { position: relative; display: flex; align-items: end; justify-content: space-between; gap: 22px;
+    isolation: isolate; overflow: hidden; border-radius: 17px; padding: 26px 30px; margin-bottom: 20px;
+    color: var(--white); background: linear-gradient(110deg, var(--logo-a), color-mix(in srgb, var(--logo-a) 78%, var(--logo-b)));
+    box-shadow: var(--shadow); }
+  .work-hero::before, .work-hero::after { content: ""; position: absolute; right: -54px; top: -178px; z-index: -1;
+    width: 365px; height: 365px; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; pointer-events: none; }
+  .work-hero::after { right: -18px; top: -142px; width: 293px; height: 293px; }
+  .work-hero .overline { font-size: 12px; font-weight: 650; letter-spacing: .12em; opacity: .88; }
+  .work-hero h1 { font-size: clamp(25px, 3.1vw, 37px); line-height: 1.2; margin: 7px 0; }
+  .work-hero p { font-size: 14px; line-height: 1.65; opacity: .92; }
+  .work-flow { flex: none; display: flex; gap: 8px; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid rgba(255,255,255,.27); background: rgba(255,255,255,.09); font-size: 12px; }
+  #panelSingle .grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; align-items: stretch; }
+  .work-card { min-width: 0; border: 1px solid var(--border); border-radius: 15px; background: var(--card); box-shadow: var(--shadow); }
+  .work-card-title { display: flex; align-items: flex-start; gap: 11px; padding: 17px 22px; border-bottom: 1px solid var(--border); }
+  .work-card-title .step { flex: none; border-radius: 7px; padding: 4px 7px; font: 700 12px Consolas,monospace;
+    background: var(--accent-soft); color: var(--accent-hover); }
+  .work-card-title h2 { font-size: 17px; line-height: 1.35; }
+  .work-card-title p { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+  .work-fields { padding: 16px 22px 20px; }
+  .work-fields input:not([type=checkbox]), .work-fields select { min-height: 38px; min-width: 0; }
+  .work-fields .field { min-width: 0; }
+  .work-fields .field label { color: var(--text); }
+  .work-fields .btn-row { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 8px; margin-top: 13px; }
+  .work-fields .btn-row button { min-height: 40px; padding: 0 6px; }
+  .work-fields .form-msg:empty { display: none; }
+  .work-fields .form-msg { color: var(--danger); font-size: 12px; line-height: 1.6; margin-top: 9px; }
+  #panelBatch .batch-tools { flex-wrap: wrap; }
+  #panelBatch textarea { width: 100%; min-height: 132px; }
+  .result-shell { display: flex; flex-direction: column; }
+  #singleResult { box-shadow: none; border: 0; border-radius: 0 0 15px 15px; padding: 18px 22px; flex: 1; min-height: 0; }
+  #singleResult:has(.empty) { display: grid; place-items: center; background: var(--soft-bg); }
+  #singleResult .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 35px 0; line-height: 1.5; }
+  #singleResult .empty::before { display: none; }
+  #singleResult .empty svg { box-sizing: content-box; padding: 12px; border-radius: 15px; margin-bottom: 6px;
+    background: var(--accent-soft); color: var(--accent-hover); }
+  #singleResult .empty strong { font-size: 17px; color: var(--text); }
+  #singleResult .empty span { font-size: 13px; }
+  :is(button, a, input, textarea, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tbl-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 1190px) {
+    .nav-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding-top: 9px; }
+    .nav-links { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; padding: 4px 2px 7px; }
+    .nav-right { grid-column: 2; grid-row: 1; }
+  }
+  @media (max-width: 760px) {
+    .nav-inner, .wrap { padding-inline: 13px; }
+    #panelSingle .grid { grid-template-columns: minmax(0, 1fr); }
+    .work-hero { padding: 21px 18px; }
+    .work-flow { display: none; }
+    .work-card-title, .work-fields, #singleResult { padding-inline: 15px; }
+    .lib-toolbar { flex-wrap: wrap; }
+    .lib-toolbar input, .lib-toolbar select, .batch-tools > * { max-width: 100%; min-width: 0; }
+  }
+  @media (max-width: 500px) {
+    .nav-logo .t2, .nav-right #densityBtn { display: none; }
+    .nav-inner .nav-logo { gap: 6px; margin: 0; }
+    .nav-logo .logo-box { width: 29px; height: 29px; font-size: 10px; }
+    .nav-logo .t1 { font-size: 12px; overflow-wrap: anywhere; }
+    .nav-right :is(button,a) { padding-inline: 6px; font-size: 11px; }
+    .nav-right .nb-bell .ico, #themeBtn span:first-child { display: none; }
+    #nbDrawer { max-width: 100%; }
+  }
+  /* Flat visual language: surfaces, borders and spacing carry hierarchy. */
+  :root { --shadow: 0 1px 2px rgba(23,33,46,.04); --radius: 10px; }
+  .navbar { box-shadow: none; border-bottom-color: var(--border-strong); }
+  .nav-logo .logo-box { background: var(--accent); box-shadow: none; }
+  .work-hero { background: var(--accent); box-shadow: none; border: 0; }
+  .work-hero::before, .work-hero::after { display: none; }
+  .work-card, .panel, .result-card { box-shadow: none; }
+  .work-card { border-radius: 10px; }
+  .work-card-title { background: var(--soft-bg); }
+  .work-fields input:not([type=checkbox]), .work-fields select { border-radius: 7px; }
+  .primary { box-shadow: none !important; }
+  .badge { box-shadow: none; background-image: none !important; }
+  .result-card { background: var(--soft-bg); }
+  .trace-box, .chain-box, .jd-item { box-shadow: none !important; }
 </style>
 </head>
 <body>
 
 <!-- ============ 导航栏 ============ -->
-<nav class="navbar">
+<nav class="navbar" aria-label="工作台导航">
   <div class="nav-inner">
     <div class="nav-logo">
       <div class="logo-box" id="navMark">DIP</div>
@@ -995,12 +1090,12 @@
       </div>
     </div>
     <div class="nav-links">
-      <button id="tabSingle" class="active" onclick="switchTab('single')">单条分组</button>
-      <button id="tabBatch" onclick="switchTab('batch')">批量分组</button>
-      <button id="tabLib" onclick="switchTab('lib')">病种库查询</button>
-      <button id="tabLx" onclick="switchTab('lx')">立项指南查询</button>
-      <button id="tabDz" onclick="switchTab('dz')">德州物价</button>
-      <button id="tabGf" onclick="switchTab('gf')">项目技术规范</button>
+      <button id="tabSingle" aria-controls="panelSingle" aria-current="page" class="active" onclick="switchTab('single')">单条分组</button>
+      <button id="tabBatch" aria-controls="panelBatch" onclick="switchTab('batch')">批量分组</button>
+      <button id="tabLib" aria-controls="panelLib" onclick="switchTab('lib')">病种库查询</button>
+      <button id="tabLx" aria-controls="panelLx" onclick="switchTab('lx')">立项指南查询</button>
+      <button id="tabDz" aria-controls="panelDz" onclick="switchTab('dz')">德州物价</button>
+      <button id="tabGf" aria-controls="panelGf" onclick="switchTab('gf')">项目技术规范</button>
     </div>
     <div class="nav-right">
       <button class="theme-btn" id="densityBtn" onclick="denToggle()" title="表格行高：紧凑 / 标准（只影响本机）"><span>☰</span><span id="densityTxt">紧凑</span></button>
@@ -1042,40 +1137,45 @@
   <div class="nd-foot" id="ndFoot">消息由管理后台推送，本页面每 60 秒自动检查一次更新。</div>
 </aside>
 
-<div class="wrap">
+<main class="wrap">
 
 <!-- ============ 单条分组 ============ -->
 <div id="panelSingle" class="panel">
-  <div class="page-title"><h2>单条分组</h2><span class="desc">输入病案诊断与手术信息，实时分组</span></div>
+  <header class="work-hero">
+    <div><div class="overline">DIP 3.0 · 分组工作台</div><h1>单条分组</h1><p>录入病案信息，查看分组结果与规则命中过程。</p></div>
+    <div class="work-flow" aria-hidden="true"><span>01 病案录入</span><span>→</span><span>02 分组结果</span></div>
+  </header>
   <div class="grid">
-    <div>
-      <div class="field"><label>主要诊断（ICD-10 编码或名称）*</label>
+    <section class="work-card" aria-labelledby="caseHeading">
+      <div class="work-card-title"><span class="step" aria-hidden="true">01</span><div><h2 id="caseHeading">病案录入</h2><p>主要诊断与主要手术操作至少填写一项。</p></div></div>
+      <div class="work-fields">
+      <div class="field"><label for="mainDiag">主要诊断（ICD-10 编码或名称）</label>
         <div class="ac-wrap">
           <input id="mainDiag" placeholder="A09.901 或 胃肠炎" autocomplete="off">
           <div class="ac-list" id="acMainDiag"></div>
         </div>
       </div>
-      <div class="field"><label>其他诊断（多个用 | ; 分隔）</label>
+      <div class="field"><label for="otherDiags">其他诊断（多个用 | ; 分隔）</label>
         <div class="ac-wrap">
           <input id="otherDiags" placeholder="C34.900;P05.900" autocomplete="off">
           <div class="ac-list" id="acOtherDiags"></div>
         </div>
       </div>
-      <div class="field"><label>主要手术操作编码（联动主诊断）</label>
+      <div class="field"><label for="mainProc">主要手术操作编码（联动主诊断）</label>
         <div class="ac-wrap">
           <input id="mainProc" placeholder="99.2503 或 植皮术" autocomplete="off">
           <div class="ac-list" id="acMainProc"></div>
         </div>
       </div>
-      <div class="field"><label>其他手术操作编码（多个用 | ; 分隔）</label>
+      <div class="field"><label for="otherProcs">其他手术操作编码（多个用 | ; 分隔）</label>
         <div class="ac-wrap">
           <input id="otherProcs" placeholder="99.2800x005;40.5901" autocomplete="off">
           <div class="ac-list" id="acOtherProcs"></div>
         </div>
       </div>
       <div class="row3">
-        <div class="field"><label>年龄</label><input id="age" placeholder=""></div>
-        <div class="field"><label>单位</label>
+        <div class="field"><label for="age">年龄</label><input id="age" inputmode="decimal"></div>
+        <div class="field"><label for="ageUnit">单位</label>
           <select id="ageUnit">
             <option value=""></option>
             <option value="岁">岁</option>
@@ -1084,22 +1184,30 @@
             <option value="小时">小时</option>
           </select>
         </div>
-        <div class="field"><label>出生体重（克）</label><input id="birthWeight" placeholder="1200"></div>
+        <div class="field"><label for="birthWeight">出生体重（克）</label><input id="birthWeight" inputmode="numeric" placeholder="1200"></div>
       </div>
       <label style="display:flex;align-items:center;gap:5px;font-size:13px;margin:8px 0;cursor:pointer">
         <input type="checkbox" id="useMappingSingle"> 启用诊断映射转换（ICD-10→医保编码）
       </label>
-      <!-- 三个按钮同高（与桌面端 88 / 104 / 剩余 一致）：空态不是让人先翻文档，
-           而是点「填入示例」直接出一条结果 -->
-      <div class="btn-row" style="display:flex;gap:10px;margin-top:10px">
-        <button class="ghost" style="width:88px;height:38px" onclick="clearSingle()">清 空</button>
-        <button class="ghost" style="width:104px;height:38px" onclick="fillSample()">填入示例</button>
-        <button class="primary" id="btnGroup" style="flex:1;height:38px;padding:0" onclick="doGroup()">分 组</button>
+      <div class="btn-row">
+        <button class="ghost" onclick="clearSingle()">清空</button>
+        <button class="ghost" onclick="fillSample()">填入示例</button>
+        <button class="primary" id="btnGroup" onclick="doGroup()">开始分组</button>
       </div>
-    </div>
-    <div class="result-card" id="singleResult">
-      <div class="empty">输入病案信息后点击「分组」</div>
-    </div>
+      <p class="form-msg" id="singleMsg" role="status"></p>
+      </div>
+    </section>
+    <section class="work-card result-shell" aria-labelledby="resultHeading">
+      <div class="work-card-title"><span class="step" aria-hidden="true">02</span><div><h2 id="resultHeading">分组结果</h2><p>查看病种、分组类型与命中规则。</p></div></div>
+      <div class="result-card" id="singleResult" aria-live="polite">
+      <div class="empty">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="6" y="4" width="20" height="24" rx="4" stroke="currentColor" stroke-width="1.7"/><path d="M11 11h10m-10 5h10m-10 5h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <strong>等待分组</strong>
+        <span>填写主要诊断或主要手术操作后开始分组。</span>
+        <span>首次使用？选择「填入示例」查看完整结果。</span>
+      </div>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -1108,21 +1216,22 @@
   <div class="page-title"><h2>批量分组</h2><span class="desc">上传 Excel 或直接粘贴表格批量分组，支持下载结果</span></div>
   <div class="batch-tools">
     <input type="file" id="batchFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="doBatchFile()">
-    <button class="primary" onclick="document.getElementById('batchFile').click()">上传病案 Excel</button>
+    <button class="primary" id="btnBatchFile" onclick="document.getElementById('batchFile').click()">上传病案 Excel</button>
     <button class="ghost" onclick="location.href='/api/batch-template'">下载模板</button>
-    <button class="ghost" onclick="doBatchText()">粘贴表格分组</button>
+    <button class="ghost" id="btnBatchText" onclick="doBatchText()">粘贴表格分组</button>
     <button class="ghost" id="btnDownload" onclick="doDownload()" style="display:none">下载结果 Excel</button>
     <label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer">
       <input type="checkbox" id="useMappingBatch"> 启用诊断映射转换
     </label>
   </div>
+  <label for="batchText" class="desc" style="display:block;margin:12px 0 6px">粘贴表格（第一行是列名）</label>
   <textarea id="batchText" placeholder="在 Excel 中选中表格区域（含首行列名）复制，直接粘贴到这里，例如：
 病案号	主要诊断编码	主要手术操作编码
 MZ001	A09.901	45.1300x004
-MZ002	P07.100			5	天	1200"></textarea>
+MZ002	P07.100	"></textarea>
   <div class="hint">不用记列的顺序——首行写好列名（病案号、主要诊断编码、主要手术操作编码等），下面的行按列填写即可；没有的列可以不填。也可以直接点「下载模板」按模板填写后上传。</div>
   <div class="summary" id="batchSummary" style="display:none"></div>
-  <div class="err" id="batchErr"></div>
+  <div class="err" id="batchErr" role="status"></div>
   <div class="tbl-wrap" id="batchTableWrap" style="display:none">
     <table id="batchTable">
       <thead>
@@ -1303,7 +1412,7 @@ MZ002	P07.100			5	天	1200"></textarea>
   </div>
   <div class="pager-bar" id="gfPager"></div>
 </div>
-</div><!-- /wrap -->
+</main>
 
 <script>
 // ==========================================================================
@@ -1589,6 +1698,11 @@ const debJd = debFn(() => jdLoad());
 const debJdAc = debFn(() => jdSuggest(), 200);
 
 function switchTab(tab) {
+  if (tab !== 'single') acHide();
+  for (const button of document.querySelectorAll('.nav-links button')) {
+    if (button.id.toLowerCase() === 'tab' + tab) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
   document.getElementById('tabSingle').classList.toggle('active', tab === 'single');
   document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
   document.getElementById('tabLib').classList.toggle('active', tab === 'lib');
@@ -2675,17 +2789,43 @@ function gfToggle(tr) {
 }
 
 // ---------- 单条分组：清空 / 填入示例（与桌面端 SingleGroupView 同文案同行为） ----------
+const singleEmpty = "<div class=\"empty\">\n        <svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\" aria-hidden=\"true\"><rect x=\"6\" y=\"4\" width=\"20\" height=\"24\" rx=\"4\" stroke=\"currentColor\" stroke-width=\"1.7\"/><path d=\"M11 11h10m-10 5h10m-10 5h6\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/></svg>\n        <strong>等待分组</strong>\n        <span>填写主要诊断或主要手术操作后开始分组。</span>\n        <span>首次使用？选择「填入示例」查看完整结果。</span>\n      </div>";
+let groupRequest = null;
+
+function resetGroupRequest() {
+  groupRequest?.abort();
+  groupRequest = null;
+  const button = document.getElementById('btnGroup');
+  button.disabled = false;
+  button.textContent = '开始分组';
+  document.getElementById('singleResult').removeAttribute('aria-busy');
+  document.getElementById('singleMsg').textContent = '';
+  acHide();
+}
+
 function clearSingle() {
+  resetGroupRequest();
   ['mainDiag', 'otherDiags', 'mainProc', 'otherProcs', 'age', 'birthWeight'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
   document.getElementById('ageUnit').value = '';
-  document.getElementById('singleResult').innerHTML = '<div class="empty">输入病案信息后点击「分组」，或点「填入示例」先看一条结果</div>';
+  document.getElementById('useMappingSingle').checked = false;
+  document.getElementById('singleResult').innerHTML = singleEmpty;
   document.getElementById('mainDiag').focus();
 }
 
+function invalidateSingleResult() {
+  resetGroupRequest();
+  const result = document.getElementById('singleResult');
+  if (!result.querySelector('.empty')) result.innerHTML = singleEmpty;
+}
+
+document.querySelector('.work-fields').addEventListener('input', invalidateSingleResult, { capture: true });
+
 function fillSample() {
+  resetGroupRequest();
+  document.getElementById('useMappingSingle').checked = false;
   document.getElementById('mainDiag').value = 'A09.901';
   document.getElementById('otherDiags').value = '';
   document.getElementById('mainProc').value = '44.1300x001';
@@ -2808,8 +2948,11 @@ function badge(code, text) {
 async function doGroup() {
   const mainDiag = document.getElementById('mainDiag').value.trim();
   const btn = document.getElementById('btnGroup');
+  if (groupRequest && btn.disabled) return;
+  const msg = document.getElementById('singleMsg');
   if (!mainDiag && !document.getElementById('mainProc').value.trim()) {
-    alert('请至少填写主要诊断编码或主要手术操作编码');
+    msg.textContent = '请至少填写主要诊断或主要手术操作。';
+    document.getElementById('mainDiag').focus();
     return;
   }
   const kase = {
@@ -2823,19 +2966,37 @@ async function doGroup() {
   const bw = document.getElementById('birthWeight').value.trim();
   if (bw !== '') kase.birthWeight = bw;
 
+  const request = new AbortController();
+  groupRequest?.abort();
+  groupRequest = request;
+  const box = document.getElementById('singleResult');
+  box.setAttribute('aria-busy', 'true');
+  msg.textContent = '正在分组…';
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>分组中…';
   try {
     const payload = { case: kase, useMapping: document.getElementById('useMappingSingle').checked };
-    // /api/group 保持与 Node 版逐字节一致（不含溯源）；溯源走独立接口，失败不影响主结果
-    const [r, tr] = await Promise.all([
-      fetch('/api/group', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) }).then(x => x.json()),
-      fetch('/api/group-trace', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) }).then(x => x.json()).catch(() => null),
-    ]);
-    renderSingle(r, tr && tr.trace);
+    const body = JSON.stringify(payload);
+    const options = { method: 'POST', headers: {'Content-Type':'application/json'}, body, signal: request.signal };
+    const trace = fetch('/api/group-trace', options).then(x => x.json()).catch(() => null);
+    const result = await fetch('/api/group', options).then(x => x.json());
+    if (groupRequest !== request) return;
+    renderSingle(result);
+    box.removeAttribute('aria-busy');
+    btn.disabled = false;
+    btn.textContent = '开始分组';
+    msg.textContent = '';
+    if (result.error) return;
+    const detail = await trace;
+    if (groupRequest !== request || !detail?.trace) return;
+    box.querySelector('details')?.insertAdjacentHTML('beforebegin', traceHtmlOf(detail.trace));
   } catch (e) {
-    document.getElementById('singleResult').innerHTML = `<div class="err">请求失败: ${e.message}</div>`;
+    if (groupRequest !== request) return;
+    const err = document.createElement('div');
+    err.className = 'err';
+    err.textContent = '分组请求失败：' + e.message;
+    box.replaceChildren(err);
   } finally {
-    btn.disabled = false; btn.textContent = '分 组';
+    if (groupRequest === request) resetGroupRequest();
   }
 }
 
@@ -2851,7 +3012,7 @@ function renderSingle(r, trace) {
   if (!r.matched) {
     box.innerHTML = `
       <div class="r-head">${badge('NONE', '未入组')}</div>
-      <div class="r-name">${r.reason || ''}</div>
+      <div class="r-name">${esc(r.reason || '')}</div>
       ${traceHtml}
       <details><summary>技术明细（调试用）</summary><pre>${esc(JSON.stringify(r.detail || { mainDiag: document.getElementById('mainDiag').value.trim(), mainProc: document.getElementById('mainProc').value.trim(), otherDiags: document.getElementById('otherDiags').value.trim() }, null, 2))}</pre></details>`;
     return;
@@ -2920,7 +3081,7 @@ function renderSingle(r, trace) {
 }
 
 // ---------- 分组溯源（逐层判定过程） ----------
-const TRACE_LABEL = { hit: '命中', warn: '影响', skip: '跳过', ok: '无影响' };
+const TRACE_LABEL = { hit: '命中', miss: '未命中', warn: '影响', skip: '跳过', ok: '无影响' };
 function traceHtmlOf(tr) {
   if (!tr || !Array.isArray(tr.steps) || !tr.steps.length) return '';
   const hit = tr.steps.find(s => s.status === 'hit');
@@ -2963,54 +3124,79 @@ function showBatch(rows, summary, token) {
   document.getElementById('batchErr').textContent = '';
 }
 
-async function doBatchFile() {
-  const input = document.getElementById('batchFile');
-  if (!input.files.length) return;
-  const fd = new FormData();
-  fd.append('file', input.files[0]);
-  fd.append('useMapping', document.getElementById('useMappingBatch').checked ? '1' : '0');
-  document.getElementById('batchErr').textContent = '';
-  try {
-    const r = await fetch('/api/batch-file', { method: 'POST', body: fd }).then(x => x.json());
-    if (r.error) { document.getElementById('batchErr').textContent = r.error; return; }
-    showBatch(r.rows, r.summary, r.token);
-  } catch (e) {
-    document.getElementById('batchErr').textContent = '上传失败: ' + e.message;
+function clearBatchResult() {
+  lastToken = null;
+  for (const id of ['batchSummary', 'batchTableWrap', 'btnDownload']) {
+    document.getElementById(id).style.display = 'none';
   }
 }
 
-async function doBatchText() {
-  const text = document.getElementById('batchText').value.trim();
-  if (!text) { alert('请先粘贴病案数据'); return; }
+let batchBusy = false;
+async function runBatch(url, options) {
+  if (batchBusy) return;
+  batchBusy = true;
+  const err = document.getElementById('batchErr');
+  const actions = ['btnBatchFile', 'btnBatchText'].map(id => document.getElementById(id));
+  clearBatchResult();
+  actions.forEach(button => button.disabled = true);
+  err.textContent = '正在批量分组…';
+  try {
+    const r = await fetch(url, options).then(x => x.json());
+    if (r.error) throw new Error(r.error);
+    showBatch(r.rows, r.summary, r.token);
+  } catch (e) {
+    err.textContent = '批量分组失败：' + e.message;
+  } finally {
+    actions.forEach(button => button.disabled = false);
+    batchBusy = false;
+  }
+}
+
+function doBatchFile() {
+  const input = document.getElementById('batchFile');
+  const file = input.files[0];
+  if (!file) return;
+  input.value = '';
+  const body = new FormData();
+  body.append('file', file);
+  body.append('useMapping', document.getElementById('useMappingBatch').checked ? '1' : '0');
+  return runBatch('/api/batch-file', { method: 'POST', body });
+}
+
+function doBatchText() {
+  if (batchBusy) return;
   let rows;
   try {
-    rows = parseText(text);
+    rows = parseText(document.getElementById('batchText').value);
   } catch (e) {
-    document.getElementById('batchErr').textContent = '文本解析失败: ' + e.message;
+    clearBatchResult();
+    document.getElementById('batchErr').textContent = e.message;
     return;
   }
-  document.getElementById('batchErr').textContent = '';
-  try {
-    const r = await fetch('/api/batch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ rows, useMapping: document.getElementById('useMappingBatch').checked }) }).then(x => x.json());
-    if (r.error) { document.getElementById('batchErr').textContent = r.error; return; }
-    showBatch(r.rows, r.summary, r.token);
-  } catch (e) {
-    document.getElementById('batchErr').textContent = '请求失败: ' + e.message;
-  }
+  const useMapping = document.getElementById('useMappingBatch').checked;
+  return runBatch('/api/batch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ rows, useMapping }) });
 }
 
-/** 支持两种格式: 每行 JSON；或首行列名的 TSV（可直接从 Excel 复制） */
+/** 支持每行 JSON 对象，或首行列名的 TSV（可直接从 Excel 复制）。 */
 function parseText(text) {
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  if (lines[0].startsWith('{')) {
-    return lines.map(l => JSON.parse(l));
+  const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim());
+  if (!lines.length) throw new Error('请先粘贴病案数据。');
+  if (lines[0].trimStart().startsWith('{')) {
+    return lines.map((line, i) => {
+      try {
+        const row = JSON.parse(line);
+        if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error();
+        return row;
+      } catch {
+        throw new Error('第 ' + (i + 1) + ' 条数据不是有效的 JSON 对象。');
+      }
+    });
   }
+  if (lines.length < 2) throw new Error('请粘贴列名和至少一条病案。');
   const headers = lines[0].split('\t').map(h => h.trim());
   return lines.slice(1).map(line => {
     const cells = line.split('\t');
-    const row = {};
-    headers.forEach((h, i) => { row[h] = (cells[i] || '').trim(); });
-    return row;
+    return Object.fromEntries(headers.flatMap((h, i) => h ? [[h, (cells[i] ?? '').trim()]] : []));
   });
 }
 
@@ -3024,8 +3210,9 @@ function esc(s) {
 
 // 回车触发单条分组（联想下拉打开时由下拉处理: Enter=选中）
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !document.getElementById('panelSingle').classList.contains('hidden') &&
-      !['batchText'].includes(e.target.id) && e.target.tagName === 'INPUT' && !acState.open) {
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented &&
+      e.target.matches('#panelSingle input:not([type=checkbox])') && !acState.open) {
+    e.preventDefault();
     doGroup();
   }
 });
@@ -3075,19 +3262,22 @@ function acRender() {
   if (on) on.scrollIntoView({ block: 'nearest' });
 }
 
+let acRevision = 0;
 function acHide() {
+  ++acRevision;
+  clearTimeout(acState.timer);
   if (acState.list) acState.list.classList.remove('show');
   acState.open = false;
   acState.idx = -1;
 }
 
 /** 主诊断联动建议: 其他诊断(面积码等)/相关手术 —— 空检索词时按主诊断带出 */
-async function acFetchLinked(input) {
+async function acFetchLinked(input, revision) {
   const md = document.getElementById('mainDiag').value.trim();
   if (!md) { acHide(); return; }
   try {
     const r = await fetch('/api/suggest-linked?mainDiag=' + encodeURIComponent(md)).then(x => x.json());
-    if (acState.input !== input) return;
+    if (acRevision !== revision || acState.input !== input || document.activeElement !== input || document.getElementById("mainDiag").value.trim() !== md) return;
     const kind = acState.kind;
     let items = [];
     if (kind === 'proc') items = r.procs || [];
@@ -3102,11 +3292,11 @@ async function acFetchLinked(input) {
   } catch { /* 忽略网络错误 */ }
 }
 
-async function acFetch(input, list, multi, kind) {
+async function acFetch(input, kind, multi, revision) {
   const q = acQueryOf(input);
   if (!q) {
     // 空检索词: 主诊断已填时给联动建议
-    if (kind === 'proc' || (kind === 'diag' && multi)) return acFetchLinked(input);
+    if (kind === 'proc' || (kind === 'diag' && multi)) return acFetchLinked(input, revision);
     acHide();
     return;
   }
@@ -3114,7 +3304,7 @@ async function acFetch(input, list, multi, kind) {
     const api = kind === 'proc' ? '/api/suggest-proc' : '/api/suggest-diag';
     const r = await fetch(api + '?q=' + encodeURIComponent(q) + '&limit=30').then(x => x.json());
     // 竞态保护: 仅展示最后一次请求的结果
-    if (acState.input !== input) return;
+    if (acRevision !== revision || acState.input !== input || document.activeElement !== input || acQueryOf(input) !== q) return;
     acState.items = r.items || [];
     acState.total = r.total || 0;
     acState.idx = acState.items.length ? 0 : -1;
@@ -3125,17 +3315,26 @@ async function acFetch(input, list, multi, kind) {
 function acAttach(inputId, listId, multi, kind = 'diag') {
   const input = document.getElementById(inputId);
   const list = document.getElementById(listId);
+  input.addEventListener('blur', () => {
+    if (acState.input === input) acHide();
+  });
   input.addEventListener('focus', () => {
+    acHide();
     acState.input = input; acState.list = list; acState.multi = multi; acState.kind = kind;
     // 聚焦且为空时直接带出主诊断联动建议
-    if (!input.value.trim() && (kind === 'proc' || multi)) acFetchLinked(input);
+    if (!input.value.trim() && (kind === 'proc' || multi)) acFetchLinked(input, acRevision);
   });
   input.addEventListener('input', () => {
     acState.input = input; acState.list = list; acState.multi = multi; acState.kind = kind;
-    clearTimeout(acState.timer);
-    acState.timer = setTimeout(() => acFetch(input, list, multi, kind), 180);
+    acHide();
+    const revision = acRevision;
+    acState.timer = setTimeout(() => {
+      if (acRevision === revision && document.activeElement === input) acFetch(input, kind, multi, revision);
+    }, 180);
   });
   input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && acState.input === input) { acHide(); return; }
     if (!acState.open || acState.input !== input) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -3147,8 +3346,6 @@ function acAttach(inputId, listId, multi, kind = 'diag') {
         e.preventDefault(); e.stopPropagation();
         acPick(acState.items[acState.idx]);
       }
-    } else if (e.key === 'Escape') {
-      acHide();
     }
   });
 }
@@ -3156,12 +3353,11 @@ function acAttach(inputId, listId, multi, kind = 'diag') {
 function acPick(it) {
   if (!acState.input) return;
   acReplaceCurrent(acState.input, it.code);
+  invalidateSingleResult();
   // 选中映射项后自动启用映射转换
   if (!it.gray && it.insCode) {
     const single = document.getElementById('useMappingSingle');
-    const batch = document.getElementById('useMappingBatch');
     if (single) single.checked = true;
-    if (batch) batch.checked = true;
   }
   acHide();
   acState.input.focus();
@@ -3169,8 +3365,8 @@ function acPick(it) {
 
 // 鼠标按下即选中（先于 blur）; 悬浮切换高亮
 document.addEventListener('mousedown', (e) => {
-  const item = e.target.closest('.ac-item');
-  if (item && acState.items[+item.dataset.i]) {
+  const item = e.target.closest('#panelSingle .ac-item');
+  if (item && acState.open && acState.list?.contains(item) && acState.items[+item.dataset.i]) {
     e.preventDefault();
     acPick(acState.items[+item.dataset.i]);
   } else if (!e.target.closest('.ac-wrap')) {
@@ -3178,8 +3374,8 @@ document.addEventListener('mousedown', (e) => {
   }
 });
 document.addEventListener('mousemove', (e) => {
-  const item = e.target.closest('.ac-item');
-  if (item && acState.open) {
+  const item = e.target.closest('#panelSingle .ac-item');
+  if (item && acState.open && acState.list?.contains(item)) {
     const i = +item.dataset.i;
     if (i !== acState.idx) { acState.idx = i; acRender(); }
   }

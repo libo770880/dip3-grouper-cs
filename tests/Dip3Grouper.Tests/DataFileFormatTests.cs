@@ -60,11 +60,15 @@ public class DataFileFormatTests
     }
 
     [Fact]
-    public void 立项指南_1空格缩进_逐字节一致()
+    public void 立项指南_统一换行后与写入器逐字符一致()
     {
         const string rel = "data/lixiang.json";
         if (!File.Exists(RepoFile(rel.Split('/')))) return;
-        Assert.Equal(Load(rel), RoundTrip<LixiangFile>(rel, Js.Data, 1));
+        // 已有快照包含 Windows CRLF，写入器统一输出 LF。单独检查写入器，
+        // 再比较其余内容，避免行尾格式掩盖字段顺序、缩进或内容上的差异。
+        var written = RoundTrip<LixiangFile>(rel, Js.Data, 1);
+        Assert.DoesNotContain('\r', written);
+        Assert.Equal(Load(rel).Replace("\r\n", "\n"), written);
     }
 
     [Fact]

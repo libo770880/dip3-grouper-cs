@@ -127,7 +127,7 @@ public partial class MainWindow : Window
         TxtSubtitle.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
         TxtAppName.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
 
-        double pad = mode == 0 ? 18 : mode == 1 ? 6 : 5;
+        double pad = mode == 0 ? 15 : mode == 1 ? 6 : 5;
         double size = mode == 2 ? 11.5 : 14;
         foreach (var rb in new[] { NavSingle, NavBatch, NavLib, NavLx, NavDz, NavGf })
         {

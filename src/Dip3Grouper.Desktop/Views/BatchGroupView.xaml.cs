@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -92,7 +91,7 @@ public partial class BatchGroupView : UserControl
         };
         if (dlg.ShowDialog() != true) return;
 
-        SetError(null);
+        ResetResult();
         try
         {
             var bytes = File.ReadAllBytes(dlg.FileName);
@@ -112,16 +111,10 @@ public partial class BatchGroupView : UserControl
 
     private void OnBatchText(object sender, RoutedEventArgs e)
     {
-        var text = (BatchText.Text ?? "").Trim();
-        if (text.Length == 0)
-        {
-            MessageBox.Show("请先粘贴病案数据", "DIP 3.0 分组器", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        SetError(null);
+        ResetResult();
         try
         {
-            var rows = ParseText(text);
+            var rows = GrouperService.ParseBatchText(BatchText.Text);
             var useMapping = UseMapping.IsChecked == true && App.State.Mapping.Rows.Count > 0;
             ShowResult(GrouperService.Batch(App.State, rows, useMapping), $"粘贴表格 · {rows.Count} 行");
         }
@@ -129,41 +122,6 @@ public partial class BatchGroupView : UserControl
         {
             SetError("文本解析失败：" + ex.Message);
         }
-    }
-
-    /// <summary>支持两种格式：每行一个 JSON；或首行列名的 TSV（可直接从 Excel 复制）。</summary>
-    private static List<Dictionary<string, JsonElement>> ParseText(string text)
-    {
-        var lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0)
-            .ToList();
-        if (lines.Count == 0) throw new InvalidOperationException("没有有效内容");
-
-        if (lines[0].StartsWith("{"))
-        {
-            var list = new List<Dictionary<string, JsonElement>>();
-            foreach (var line in lines)
-            {
-                using var doc = JsonDocument.Parse(line);
-                if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                    throw new InvalidOperationException("JSON 行必须是对象");
-                list.Add(doc.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone()));
-            }
-            return list;
-        }
-
-        var headers = lines[0].Split('\t').Select(h => h.Trim()).ToList();
-        var rows = new List<Dictionary<string, object>>();
-        foreach (var line in lines.Skip(1))
-        {
-            var cells = line.Split('\t');
-            var row = new Dictionary<string, object>();
-            for (var i = 0; i < headers.Count; i++)
-                row[headers[i]] = i < cells.Length ? cells[i].Trim() : "";
-            rows.Add(row);
-        }
-        return rows.Select(GrouperService.ToJsonDict).ToList();
     }
 
     // ==================================================================
@@ -291,6 +249,18 @@ public partial class BatchGroupView : UserControl
         SummaryBar.Visibility = Visibility.Visible;
     }
 
+    private void ResetResult()
+    {
+        _last = null;
+        Grid.ItemsSource = null;
+        Grid.Visibility = Visibility.Collapsed;
+        BtnSaveResult.Visibility = Visibility.Collapsed;
+        SummaryBar.Visibility = Visibility.Collapsed;
+        SummaryPanel.Children.Clear();
+        TxtSource.Text = "";
+        SetError(null);
+    }
+
     private void SetError(string message)
     {
         if (string.IsNullOrEmpty(message))
@@ -310,7 +280,7 @@ public partial class BatchGroupView : UserControl
     /// <summary>直接跑一批 TSV 文本（与「粘贴表格分组」同一条路径，只是不弹框）。</summary>
     internal void DiagBatch(string tsv)
     {
-        var rows = ParseText(tsv ?? "");
+        var rows = GrouperService.ParseBatchText(tsv);
         ShowResult(GrouperService.Batch(App.State, rows, UseMapping.IsChecked == true), "离屏样例");
     }
 

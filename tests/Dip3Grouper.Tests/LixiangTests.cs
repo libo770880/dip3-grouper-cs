@@ -152,12 +152,7 @@ public class LixiangTests
         Assert.Equal("第二个问题是什么？", list[1].Q);
         Assert.Equal("这是第二个答案。", list[1].A);
 
-        // 已知（Node/C# 一致的）边界行为: 非末题的答案尾部会多带下一题题号的
-        // 前若干字符（此处为 "\n2."）。这是原 Node 版 slice 边界算法的固有结果，
-        // C# 侧刻意保持逐字一致（见 tools/compare-write-api.mjs 对拍），未作"修正"，
-        // 以免改变既有 data/lixiang.json 中已导入的 224 条问答内容。
-        Assert.Equal("这是第一个答案。\n2.", list[0].A);
-        Assert.StartsWith("这是第一个答案。", list[0].A);
+        Assert.Equal("这是第一个答案。", list[0].A);
     }
 
     [Fact]

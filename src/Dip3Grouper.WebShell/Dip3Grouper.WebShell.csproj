@@ -21,7 +21,6 @@
     <ApplicationIcon>..\Dip3Grouper.Desktop\Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
-    <Version>1.5.0</Version>
     <!--
       WFAC010 会劝我们把 app.manifest 里的 dpiAware/dpiAwareness 删掉、改用
       ApplicationHighDpiMode 项目属性。但属性生成的是 ApplicationConfiguration.Initialize()，

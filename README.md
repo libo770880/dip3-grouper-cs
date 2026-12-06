@@ -1030,7 +1030,7 @@ publish-desktop.bat x86        :: 32 位      → dist\DIP3-Desktop-x86\
 - 服务端发布方法：把绿色版打包成 `data/app-update/package.zip`，再放一份
   `data/app-update/manifest.json`（用 `AppUpdateClient.BuildServerManifest(version, notes)`
   生成 —— 大小与哈希由程序自己算，**不要手填**）。未发布时检查接口回「已是最新」，不报错。
-- 客户端版本号取 csproj `<Version>`（当前 1.5.0；Core 读不到时回落 `AppVersion.Fallback`），
+- 客户端版本号统一取 `Directory.Build.props` 的 `<Version>`（入口程序集未提供版本时用 Core 的版本），
   语义化比较（`1.5` ≡ `1.5.0`）。
 - 替换脚本 `apply-update.cmd` **必须纯 ASCII**（cmd 按 OEM 代码页读文件，中文会变乱码命令）；
   含中文的路径一律经命令行参数（CreateProcessW 宽字符通道）传入，脚本里只用 `%STAGE%`
@@ -3893,7 +3893,7 @@ force push 清除；`settings.json` / `audit-log.json` 自此不入库，缺失�
 `data/settings.json`、`data/audit-log.json`。真正入库约 200 文件 / 30MB（大头是 data/*.json 数据）。
 
 ### 「检查更新」实现（v1.0.0 起）
-- `Desktop/UpdateChecker.cs`：`CurrentVersion` 常量 + GitHub
+- `Desktop/UpdateChecker.cs`：程序集版本号 + GitHub
   `releases/latest` API（8 秒超时，公开仓库免鉴权，UA 必带否则 403）；
   版本比较接受 `v1.2.3 / 1.2.3 / 1.2` 与后缀 tag，逐段补零比较，解析失败一律判「不更新」。
 - 启动静默检查挂 `App.RunWithSplashAsync`（只有新版才弹框）；手动入口是
@@ -3903,7 +3903,7 @@ force push 清除；`settings.json` / `audit-log.json` 自此不入库，缺失�
 - 自检 #123 锁版本比较规则与 API 地址（改 owner 忘同步会报错）。
 
 ### 发新版的固定动作
-1. 改 `UpdateChecker.CurrentVersion` → `publish-desktop.bat` 重打；
+1. 改 `Directory.Build.props` 中的 `<Version>` → 重新打包桌面版和 Web 版；
 2. `dist/` 下 zip 安装目录为 `DIP3-Desktop-vX.Y.Z.zip`
    （**排除** `data/settings.json`、`data/audit-log.json`，勿带密码哈希出厂）；
 3. GitHub 新建 Release：tag 用 `vX.Y.Z`，上传 zip 资产；

@@ -91,13 +91,17 @@ public sealed class AppUpdatePlan
 public static class AppVersion
 {
     /// <summary>读不到程序集版本时的兜底</summary>
-    public const string Fallback = "1.5.0";
+    public static string Fallback => ReadVersion(typeof(AppVersion).Assembly) ?? "0.0.0";
+
+    private static string ReadVersion(Assembly assembly)
+        => assembly?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion.Split('+')[0].Trim();
 
     private static string _cur;
 
     /// <summary>
     /// 当前程序版本：取入口程序集的 <c>AssemblyInformationalVersion</c>
-    /// （由 csproj 的 <c>&lt;Version&gt;</c> 决定），读不到时退回 <see cref="Fallback"/>。
+    /// （由 Directory.Build.props 决定），读不到时使用核心程序集的版本。
     /// </summary>
     public static string Current
     {
@@ -107,12 +111,10 @@ public static class AppVersion
             var v = "";
             try
             {
-                var asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
-                var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-                if (!string.IsNullOrWhiteSpace(info)) v = info.Split('+')[0].Trim();
+                v = ReadVersion(Assembly.GetEntryAssembly());
             }
             catch { /* 反射失败无所谓 */ }
-            if (v.Length == 0 || v == "1.0.0") v = Fallback;
+            if (string.IsNullOrWhiteSpace(v) || v == "1.0.0") v = Fallback;
             _cur = v;
             return v;
         }

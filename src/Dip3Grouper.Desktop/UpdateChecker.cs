@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
+using Dip3Grouper;
 
 namespace Dip3GrouperApp.Desktop;
 
@@ -13,14 +14,14 @@ namespace Dip3GrouperApp.Desktop;
 /// 把返回的 tag_name（如 v1.0.1）与本程序内置版本号比较，更新则弹提示、
 /// 「打开下载页」用系统默认浏览器跳到 Release 页面下载新包。
 /// 仓库是公开的，因此整个流程不需要任何 Token / 登录。
-/// 发布新版本的固定动作：改 <see cref="CurrentVersion"/> → publish-desktop.bat 重打包 →
+/// 发布新版本的固定动作：改 Directory.Build.props → publish-desktop.bat 重打包 →
 /// zip 安装目录 → GitHub 新建 Release（tag 用 vX.Y.Z）→ 上传 zip 资产。
 /// 检查失败（无网 / 被墙 / 限流）一律静默或提示失败，绝不影响主功能。
 /// </summary>
 internal static class UpdateChecker
 {
-    /// <summary>本程序当前版本号（发布新包时必须同步改这里）</summary>
-    public const string CurrentVersion = "1.0.2";
+    /// <summary>与程序程序集及菜单共用版本号。</summary>
+    public static string CurrentVersion => AppVersion.Current;
 
     private const string RepoOwner = "libo770880";
     private const string RepoName = "dip3-grouper-cs";

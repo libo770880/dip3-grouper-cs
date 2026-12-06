@@ -23,11 +23,6 @@
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <!-- exe / 任务栏 / 资源管理器图标；窗口与托盘图标用嵌入的同一份 Assets\app.ico -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <!--
-      程序版本号：客户端自动更新靠它比对（Core/AppUpdate.cs 读 AssemblyInformationalVersion）。
-      发布新版时改这里一处即可；Core 侧读不到时退回常量 AppVersion.Fallback。
-    -->
-    <Version>1.5.0</Version>
     <!-- 托盘图标用 WinForms NotifyIcon（WPF 没有原生托盘），随 WindowsDesktop 运行时一起发布，不增加体积 -->
     <UseWindowsForms>true</UseWindowsForms>
     <!--

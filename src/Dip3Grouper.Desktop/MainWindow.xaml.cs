@@ -63,9 +63,7 @@ public partial class MainWindow : Window
         App.SettingsChanged += ApplyBranding;
         App.SettingsChanged += OnAppSettingsChanged;
 
-        // 版本号只维护 UpdateChecker.CurrentVersion 一处：菜单项提示与右侧版本号都从常量取
-        if (UpdateChecker.CurrentVersion != null)
-            TxtUpdate.Text = "v" + UpdateChecker.CurrentVersion;
+        TxtUpdate.Text = "v" + UpdateChecker.CurrentVersion;
         BtnUpdate.ToolTip = $"检查更新（当前版本 v{UpdateChecker.CurrentVersion}）：到 GitHub Release 下载新版本";
 
         // 「更多」下拉：点按钮toggle；因为 StaysOpen=False 时点按钮会先关面板，

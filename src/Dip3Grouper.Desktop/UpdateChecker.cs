@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using Dip3Grouper;
 
 namespace Dip3GrouperApp.Desktop;
@@ -11,8 +13,7 @@ namespace Dip3GrouperApp.Desktop;
 /// GitHub Release 检查更新。
 /// 原理：启动后（以及点「检查更新」时）请求
 /// https://api.github.com/repos/&lt;owner&gt;/&lt;repo&gt;/releases/latest，
-/// 把返回的 tag_name（如 v1.0.1）与本程序内置版本号比较，更新则弹提示、
-/// 「打开下载页」用系统默认浏览器跳到 Release 页面下载新包。
+/// 优先下载匹配当前版本的增量包；没有增量包时使用校验过的整包。
 /// 仓库是公开的，因此整个流程不需要任何 Token / 登录。
 /// 发布新版本的固定动作：改 Directory.Build.props → publish-desktop.bat 重打包 →
 /// zip 安装目录 → GitHub 新建 Release（tag 用 vX.Y.Z）→ 上传 zip 资产。
@@ -40,7 +41,9 @@ internal static class UpdateChecker
         Http.DefaultRequestHeaders.UserAgent.ParseAdd("DIP3-Desktop-Updater/" + CurrentVersion);
     }
 
-    public sealed record ReleaseInfo(string Tag, string Name, string Url, string Notes, string PublishedAt);
+    private static readonly SemaphoreSlim Gate = new(1);
+
+    public sealed record ReleaseInfo(string Tag, string Notes, PortableUpdate.Asset Asset, PortableUpdate.Asset Full);
 
     /// <summary>取最新 Release 信息；无 Release 或网络失败返回 null（静默）。</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)
@@ -54,12 +57,13 @@ internal static class UpdateChecker
             var root = doc.RootElement;
             var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
             if (string.IsNullOrWhiteSpace(tag)) return null;
-            return new ReleaseInfo(
-                tag.Trim(),
-                root.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
-                root.TryGetProperty("html_url", out var u) ? u.GetString() ?? ReleasesPage : ReleasesPage,
+            var arch = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "x64", Architecture.X86 => "x86", _ => "" };
+            tag = tag.Trim();
+            var version = tag.TrimStart('v');
+            return new ReleaseInfo(tag,
                 root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-                root.TryGetProperty("published_at", out var p) ? p.GetString() ?? "" : "");
+                PortableUpdate.Select(root, CurrentVersion, version, arch),
+                PortableUpdate.Select(root, version, version, arch));
         }
         catch
         {
@@ -108,46 +112,112 @@ internal static class UpdateChecker
     /// </summary>
     public static async void CheckOnStartup(Window owner)
     {
-        var rel = await CheckAsync().ConfigureAwait(true);
-        if (rel is null || !IsNewer(rel.Tag)) return;
-        if (owner is null || !owner.IsLoaded) return;
-        Prompt(owner, rel, silentWhenLatest: true);
+        await CheckAndOfferAsync(owner, true);
     }
 
     /// <summary>
     /// 手动「检查更新」：把结果明确告诉用户（已是最新也报），失败也报。
     /// 返回给按钮刷新提示条用的短文案。
     /// </summary>
-    public static async Task<string> CheckManualAsync(Window owner)
+    public static Task CheckManualAsync(Window owner) => CheckAndOfferAsync(owner, false);
+
+    private static async Task CheckAndOfferAsync(Window owner, bool silent)
     {
-        var rel = await CheckAsync().ConfigureAwait(true);
-        if (rel is null)
+        if (!await Gate.WaitAsync(0)) return;
+        try
         {
-            MessageBox.Show(owner, "检查更新失败：连不上 GitHub。\n\n请检查网络后重试；不影响软件其它功能。",
-                "检查更新", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return "检查失败";
+            var rel = await CheckAsync();
+            if (owner is not { IsLoaded: true }) return;
+            if (rel is null || !IsNewer(rel.Tag))
+            {
+                if (!silent)
+                    MessageBox.Show(owner, rel == null ? "暂时无法连接 GitHub，请稍后重试。"
+                        : $"已是最新版本 v{CurrentVersion}。", "检查更新");
+                return;
+            }
+            var app = AppContext.BaseDirectory;
+            if (!File.Exists(Path.Combine(app, "hostfxr.dll")) || Path.GetFileName(Environment.ProcessPath) != AppUpdateClient.MainExeName ||
+                rel.Asset == null)
+            {
+                if (MessageBox.Show(owner, $"发现新版本 {rel.Tag}。此安装需要手动下载，是否打开下载页？",
+                    "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    OpenReleasesPage(ReleasesPage);
+                return;
+            }
+            if (!await InstallAsync(owner, rel, rel.Asset, app) && rel.Asset.Incremental && rel.Full != null && owner.IsLoaded)
+                await InstallAsync(owner, rel, rel.Full, app);
         }
-        if (!IsNewer(rel.Tag))
+        catch (Exception ex)
         {
-            MessageBox.Show(owner, $"已是最新版本 v{CurrentVersion}。\n\n（GitHub 最新 Release：{rel.Tag}）",
-                "检查更新", MessageBoxButton.OK, MessageBoxImage.Information);
-            return "已是最新";
+            if (owner.IsLoaded) MessageBox.Show(owner, ex.Message, "软件更新失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        Prompt(owner, rel, silentWhenLatest: false);
-        return "发现新版 " + rel.Tag;
+        finally { Gate.Release(); }
     }
 
-    private static void Prompt(Window owner, ReleaseInfo rel, bool silentWhenLatest)
+    private static async Task<bool> InstallAsync(Window owner, ReleaseInfo rel, PortableUpdate.Asset asset, string app)
     {
-        var notes = string.IsNullOrWhiteSpace(rel.Notes) ? "" :
-            (rel.Notes.Length > 600 ? rel.Notes[..600] + "…" : rel.Notes);
-        var msg = $"发现新版本 {rel.Tag}（当前 v{CurrentVersion}）\n" +
-                  $"发布时间：{(string.IsNullOrWhiteSpace(rel.PublishedAt) ? "未知" : rel.PublishedAt)}\n\n" +
-                  (string.IsNullOrEmpty(notes) ? "" : notes + "\n\n") +
-                  "是否打开浏览器前往下载页？";
-        var go = MessageBox.Show(owner, msg, "软件更新",
-            MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No);
-        if (go == MessageBoxResult.Yes) OpenReleasesPage(rel.Url);
+        var mode = asset.Incremental ? "增量包" : "完整程序包";
+        var notes = rel.Notes.Length > 500 ? rel.Notes[..500] + "…" : rel.Notes;
+        if (MessageBox.Show(owner, $"发现新版本 {rel.Tag}（当前 v{CurrentVersion}）。\n\n{notes}\n\n" +
+            $"是否下载{mode}（{DataCatalog.SizeText(asset.Size)}）？更新保留本地数据、设置和收藏。",
+            "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return true;
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        var bar = new ProgressBar { Height = 8, Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 16) };
+        var status = new TextBlock { Text = "正在连接 GitHub…" };
+        var stop = new Button { Content = "取消", Width = 78, HorizontalAlignment = HorizontalAlignment.Right };
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(status); panel.Children.Add(bar); panel.Children.Add(stop);
+        var dialog = new Window { Owner = owner, Title = "正在更新 DIP 3.0", Width = 380,
+            SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Content = panel };
+        dialog.Closed += (_, _) => cancel.Cancel();
+        stop.Click += (_, _) => dialog.Close();
+        var work = Path.Combine(Path.GetTempPath(), "DIP3-update-" + Guid.NewGuid().ToString("N"));
+        bool handedOff = false;
+        dialog.Show();
+        try
+        {
+            using var download = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            download.DefaultRequestHeaders.UserAgent.ParseAdd("DIP3-Desktop-Updater/" + CurrentVersion);
+            var progress = new Progress<int>(p => { bar.Value = p; status.Text = $"下载{mode}  {p}%"; });
+            var zip = await PortableUpdate.DownloadAsync(download, asset, work, progress, cancel.Token);
+            status.Text = "正在校验并准备程序文件…";
+            var plan = await Task.Run(() => PortableUpdate.Prepare(zip, app, work, asset.Incremental, rel.Tag.TrimStart('v'),
+                Environment.GetCommandLineArgs().Skip(1).ToArray()), cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            dialog.Close();
+            if (MessageBox.Show(owner, "更新已校验。现在重启应用？当前未保存的录入内容会丢失。",
+                "安装更新", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return true;
+            PortableUpdate.Launch(plan);
+            handedOff = true;
+            if (owner is MainWindow main) main.PrepareSystemShutdown();
+            Application.Current.Shutdown();
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (dialog.IsVisible) { dialog.Close(); MessageBox.Show(owner, "下载超时，可以稍后重试。", "软件更新"); }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (dialog.IsVisible) dialog.Close();
+            if (!owner.IsLoaded) return true;
+            if (asset.Incremental && rel.Full != null)
+                return MessageBox.Show(owner, $"增量更新未应用：{ex.Message}\n\n是否改为下载完整程序包？",
+                    "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes;
+            if (MessageBox.Show(owner, $"无法完成软件内更新：{ex.Message}\n\n是否打开手动下载页？",
+                "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                OpenReleasesPage(ReleasesPage);
+            return true;
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            if (!handedOff) { try { if (Directory.Exists(work)) Directory.Delete(work, true); } catch { } }
+        }
     }
 
     private static void OpenReleasesPage(string url)

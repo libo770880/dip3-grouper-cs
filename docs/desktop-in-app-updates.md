@@ -14,3 +14,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/pack-desktop-delta
 ```
 
 Keep the matching full portable package in the same Release as a recovery option. The updater chooses the smaller verified asset available for the installed version. Web portable packages continue to use their existing launcher and are not self-updated by the desktop updater.
+
+The `-Base` folder must be built from the released version tag (for example `git worktree add ../v1.5.2 v1.5.2` + `dotnet publish`), never from an intermediate or locally modified build: every manifest hash is compared against the files on the user's machine, so a delta cut against a different base fails preparation and the old client can only fall back to the full package (`v1.5.2` → `v1.5.3` was re-cut against tag `v1.5.2` for this reason).
+
+Update source: the latest Release is read from Gitee first with GitHub as fallback; because the Gitee Release API lists neither size nor SHA-256 for attachments, verified packages stay on GitHub and the Gitee Release carries the version notice.

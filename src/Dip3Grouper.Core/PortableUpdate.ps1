@@ -15,6 +15,7 @@ function Restart-App {
   $info = [Diagnostics.ProcessStartInfo]::new($exe)
   $info.WorkingDirectory = $plan.App
   $info.UseShellExecute = $false
+  $info.CreateNoWindow = $true
   # Quote for Windows CreateProcess; do not pass arguments through a command shell.
   $info.Arguments = (@($plan.RestartArgs) | ForEach-Object {
     '"' + ([regex]::Replace(($_ -replace '(\\*)"', '$1$1\"'), '(\\+)$', '$1$1')) + '"'
@@ -43,7 +44,9 @@ try {
     $tmp = $dest + '.dip3-' + [Guid]::NewGuid().ToString('N')
     try {
       [IO.File]::Copy($staged, $tmp, $false)
-      if ($exists) { [IO.File]::Replace($tmp, $dest, $null) }
+      # PowerShell 会把 $null 转成空字符串传给 string 参数，而 File.Replace 遇空串会报
+      # 「路径的形式不合法」；必须用 NullString 才能传真正的 null（不生成备份文件）。
+      if ($exists) { [IO.File]::Replace($tmp, $dest, [System.Management.Automation.Language.NullString]::Value) }
       else { [IO.File]::Move($tmp, $dest) }
     } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
   }

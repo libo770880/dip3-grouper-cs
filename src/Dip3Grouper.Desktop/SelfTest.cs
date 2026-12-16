@@ -5151,6 +5151,61 @@ internal static class SelfTest
             d($"{rows.Count:N0} 行逐行对码 · 19 列表头一致 · 涨跌符号正确 · 汇总表单独对账 · {name}");
         });
 
+        Check("自更新：真实执行 apply.ps1 替换文件 + 重启 + 清理", d =>
+        {
+            // 回归：apply.ps1 里 [IO.File]::Replace($tmp,$dest,$null) 的 $null 会被 PowerShell
+            // 转成空串，运行时抛「路径的形式不合法」导致每次覆盖都失败。这里用真实脚本跑一遍。
+            var root = Path.Combine(Path.GetTempPath(), "dip3-apply-" + Guid.NewGuid().ToString("N"));
+            var app = Path.Combine(root, "app");
+            var work = Path.Combine(root, "work");
+            var stage = Path.Combine(work, "stage");
+            Directory.CreateDirectory(app);
+            Directory.CreateDirectory(stage);
+            try
+            {
+                var cmd = Path.Combine(Environment.SystemDirectory, "ping.exe");
+                var core = Path.Combine(app, "Dip3Grouper.Core.dll");
+                File.Copy(cmd, Path.Combine(app, "Dip3Grouper.Desktop.exe"));
+                File.WriteAllText(core, "old-core");
+                // 覆盖已有文件（exe、dll）+ 新增文件（dll）
+                File.Copy(cmd, Path.Combine(stage, "Dip3Grouper.Desktop.exe"));
+                File.WriteAllText(Path.Combine(stage, "Dip3Grouper.Core.dll"), "new-core");
+                File.WriteAllText(Path.Combine(stage, "Dip3Grouper.Desktop.dll"), "new-main");
+                // 一个已退出的进程 id：脚本的 waitPid 检查直接跳过
+                int deadPid;
+                using (var h = Process.Start(new ProcessStartInfo(cmd, "-n 1 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!)
+                { h.WaitForExit(5000); deadPid = h.Id; }
+                var planPath = Path.Combine(work, "plan.json");
+                File.WriteAllText(planPath, JsonSerializer.Serialize(new PortableUpdate.Plan(app, work,
+                    new[] { "Dip3Grouper.Core.dll", "Dip3Grouper.Desktop.dll", "Dip3Grouper.Desktop.exe" },
+                    new[] { "-n", "5", "127.0.0.1" })));
+                var script = Path.Combine(work, "apply.ps1");
+                using (var s = typeof(PortableUpdate).Assembly.GetManifestResourceStream("Dip3.PortableUpdate.ps1")!)
+                using (var f = File.Create(script)) s.CopyTo(f);
+                var psi = new ProcessStartInfo(
+                    Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+                    $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" \"{planPath}\" {deadPid}")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                using var p = Process.Start(psi)!;
+                if (!p.WaitForExit(40000)) { try { p.Kill(true); } catch { } throw new Exception("apply.ps1 超时未结束（可能弹出了失败对话框）"); }
+                var log = Path.Combine(work, "result.txt");
+                var result = File.Exists(log) ? File.ReadAllText(log) : "(无 result.txt)";
+                if (p.ExitCode != 0 || result != "OK")
+                    throw new Exception($"apply.ps1 失败：exit={p.ExitCode} result={result}");
+                if (File.ReadAllText(core) != "new-core" || File.ReadAllText(Path.Combine(app, "Dip3Grouper.Desktop.dll")) != "new-main")
+                    throw new Exception("apply.ps1 未正确替换/写入程序文件");
+                if (Directory.GetFiles(app, "*.dip3-*").Length > 0)
+                    throw new Exception("apply.ps1 残留临时文件");
+                if (Directory.Exists(stage) || Directory.Exists(Path.Combine(work, "backup")))
+                    throw new Exception("apply.ps1 成功后未清理 stage/backup");
+                d("File.Replace 原位覆盖 · 新文件写入 · 重启新程序 · 清理 stage/backup 全部正常");
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+        });
+
         Check("检查更新：版本号比较规则（纯逻辑，不联网）", d =>
         {
             // 断言全部相对当前版本推导，不写死 1.0.x —— 以后每次升版不用再改这段

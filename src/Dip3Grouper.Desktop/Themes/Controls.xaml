@@ -127,7 +127,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource B.Accent}" />
   </Style>
 
-  <!-- 前台工作台导航（蓝底标题栏专用：白字 / 选中白底蓝字，红冲概念项目同款） -->
+  <!-- 前台工作台导航（品牌标题栏专用：白字 / 选中白底品牌色） -->
   <Style x:Key="Nav.Top" TargetType="RadioButton">
     <Setter Property="FontFamily" Value="{StaticResource Font.UI}" />
     <Setter Property="FontSize" Value="13.5" />
@@ -867,8 +867,8 @@
   </Style>
 
   <!-- ==================================================================
-       品牌蓝标题栏专用按钮（红冲概念项目同款）：透明底 + 白字/白描边，
-       与蓝底融合；普通 Btn.Ghost / WinBtn 保持原样供浅色标题栏窗口使用。
+       品牌标题栏专用按钮：透明底 + 白字/白描边，
+       与当前主题的品牌底色融合；普通 Btn.Ghost / WinBtn 保持原样供浅色标题栏窗口使用。
        ================================================================== -->
   <Style x:Key="Title.Ghost" TargetType="Button" BasedOn="{StaticResource BtnBase}">
     <Setter Property="Background" Value="Transparent" />
@@ -885,7 +885,7 @@
     </Style.Triggers>
   </Style>
 
-  <!-- 蓝底上的窗口最小化/最大化：白线 + 悬停半透明白 -->
+  <!-- 品牌栏上的窗口最小化/最大化：白线 + 悬停半透明白 -->
   <Style x:Key="Title.WinBtn" TargetType="Button" BasedOn="{StaticResource WinBtn}">
     <Setter Property="Foreground" Value="{DynamicResource B.BrandText}" />
     <Setter Property="Width" Value="40" />
@@ -905,7 +905,7 @@
     </Setter>
   </Style>
 
-  <!-- 蓝底上的关闭键：悬停红底白字（红冲同款） -->
+  <!-- 品牌栏上的关闭键：悬停红底白字 -->
   <Style x:Key="Title.WinBtn.Close" TargetType="Button" BasedOn="{StaticResource WinBtn}">
     <Setter Property="Foreground" Value="{DynamicResource B.BrandText}" />
     <Setter Property="Width" Value="44" />

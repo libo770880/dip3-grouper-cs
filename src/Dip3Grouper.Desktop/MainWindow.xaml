@@ -30,7 +30,7 @@
     </Grid.RowDefinitions>
 
     <!-- ================= 标题栏 ================= -->
-    <!-- 蓝底标题栏（红冲概念项目同款）：固定 B.BrandBar，不随换肤变色；文字一律白色系 -->
+    <!-- 品牌标题栏：底色 B.BrandBar 随主题同步切换，文字一律白色系（顶部/页内一致） -->
     <Border Grid.Row="0" Background="{DynamicResource B.BrandBar}"
             BorderBrush="{DynamicResource B.BrandBar}" BorderThickness="0">
       <Grid>

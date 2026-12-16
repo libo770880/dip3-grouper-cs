@@ -1811,6 +1811,28 @@ internal static class SelfTest
             d($"{ThemeCatalog.All.Count} 套主题 × {ThemeCatalog.Keys.Length} 个语义键，全部齐全");
         });
 
+        Check("顶部品牌栏随主题同步换色（与页内一致）", d =>
+        {
+            // 回归：品牌栏曾经 5 套主题共用固定蓝色，页内换了顶部没换——现在每套主题
+            // 都有自己的品牌底色，Apply 后顶部资源必须跟着更新，文字保持白色系。
+            var barColors = ThemeCatalog.All.Select(t => t.Hex("BrandBar")).ToList();
+            if (barColors.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ThemeCatalog.All.Count)
+                throw new Exception("各主题品牌栏底色相同——顶部没有随主题切换");
+            var white = (Color)ColorConverter.ConvertFromString("#ffffff");
+            foreach (var t in ThemeCatalog.All)
+            {
+                ThemeManager.Apply(t.Id);
+                var bar = Application.Current.Resources["B.BrandBar"] as SolidColorBrush;
+                if (bar == null || bar.Color != t.Col("BrandBar"))
+                    throw new Exception($"{t.Id} 顶部品牌栏资源未跟随主题");
+                var text = Application.Current.Resources["B.BrandText"] as SolidColorBrush;
+                if (text == null || text.Color != white)
+                    throw new Exception("品牌栏文字应保持白色系");
+            }
+            ThemeManager.Apply(SettingsStore.Current.Theme);
+            d($"{ThemeCatalog.All.Count} 套主题的顶部栏颜色各不相同 · 切换后资源与主题一致 · 文字保持白色");
+        });
+
         Check("各主题文本对比度（防止白底白字）", d =>
         {
             // 这一项是"换肤后某处文字看不见"的自动化守门员：

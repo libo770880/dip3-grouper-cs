@@ -34,3 +34,6 @@ data/_backup/
 # ---- 图标备份 / 运行时缓存（不入库）----
 *.ico.bak
 data/lixiang-check.json
+
+# Gitee private token (local only, never commit)
+tools/.gitee-token.local

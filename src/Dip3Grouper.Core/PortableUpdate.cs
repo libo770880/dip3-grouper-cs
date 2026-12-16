@@ -54,6 +54,60 @@ public static class PortableUpdate
         return patch != null && (fallback == null || patch.Size < fallback.Size) ? patch : fallback;
     }
 
+    /// <summary>SHA256SUMS 条目：文件字节数 + 小写 SHA-256（Gitee 附件接口不返回校验值，由仓库内 SHA256SUMS 提供）。</summary>
+    public sealed record Checksum(long Size, string Sha256);
+
+    /// <summary>解析仓库 SHA256SUMS：每行「SHA-256(64位十六进制)  字节数  文件名」，空白分隔；空行、# 注释、非法行忽略。</summary>
+    public static Dictionary<string, Checksum> ParseChecksums(string text)
+    {
+        var map = new Dictionary<string, Checksum>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(text)) return map;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3) continue;
+            var hash = parts[0];
+            if (hash.Length != 64 || !hash.All(Uri.IsHexDigit)) continue;
+            if (!long.TryParse(parts[1], out var size) || size <= 0 || size > 512L * 1024 * 1024) continue;
+            var name = string.Join(" ", parts.Skip(2));
+            map[name] = new Checksum(size, hash.ToLowerInvariant());
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// 从 Release 资产里挑选增量包/整包，大小与 SHA-256 取自 <paramref name="checksums"/>（SHA256SUMS），
+    /// 而不是资产自带的 digest 字段 —— Gitee 附件接口只返回 name + browser_download_url。
+    /// 下载 URL 仍限定必须是本仓库该版本 Release 目录（Gitee / GitHub 同规则）。
+    /// </summary>
+    public static Asset SelectAttested(JsonElement release, string current, string target, string architecture,
+        string releasesPage, IReadOnlyDictionary<string, Checksum> checksums)
+    {
+        if (checksums == null || !release.TryGetProperty("assets", out var data) || data.ValueKind != JsonValueKind.Array) return null;
+        if (!PlainVersion(current) || !PlainVersion(target) || architecture is not ("x64" or "x86")) return null;
+        var delta = $"DIP3-Desktop-delta-v{current}-to-v{target}-{architecture}.zip";
+        var full = $"DIP3-Desktop-v{target}-{architecture}.zip";
+        var expectedPrefix = (releasesPage ?? "").TrimEnd('/') + "/download/v" + target + "/";
+        Asset Read(string name, bool incremental)
+        {
+            if (!checksums.TryGetValue(name, out var sum)) return null;
+            foreach (var item in data.EnumerateArray())
+            {
+                if (!item.TryGetProperty("name", out var n) || n.GetString() != name) continue;
+                if (!item.TryGetProperty("browser_download_url", out var address) || address.GetString() is not string url) continue;
+                if (!url.StartsWith(expectedPrefix, StringComparison.Ordinal) ||
+                    !url.EndsWith("/" + name, StringComparison.Ordinal)) continue;
+                return new Asset(name, url, sum.Size, sum.Sha256, incremental);
+            }
+            return null;
+        }
+        var fallback = Read(full, false);
+        var patch = Read(delta, true);
+        return patch != null && (fallback == null || patch.Size < fallback.Size) ? patch : fallback;
+    }
+
     private static bool PlainVersion(string value) => value != null && value.Split('.') is { Length: 3 } parts &&
         parts.All(p => p.Length is > 0 and < 9 && p.All(char.IsAsciiDigit));
 

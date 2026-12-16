@@ -19,8 +19,10 @@ namespace Dip3GrouperApp.Desktop;
 /// 仓库公开，整个流程不需要任何 Token / 登录。国内访问 Gitee 更快，故优先，
 /// Gitee 连不上（仓库未建 / 网络问题）才回退 GitHub，保证迁移期不失去更新能力。
 /// 发布新版本的固定动作：改 Directory.Build.props → publish-desktop.bat 重打包 →
-/// zip 安装目录 → Gitee 新建 Release（tag 用 vX.Y.Z）→ 上传 zip 资产（并同步 GitHub）。
-/// 检查失败（无网 / 被墙 / 限流）一律静默或提示失败，绝不影响主功能。
+/// 生成增量包/整包 → 更新仓库根目录 SHA256SUMS 并提交 → Gitee 用 API 建 Release 并上传附件
+/// （tools/gitee_release.py，tag 用 vX.Y.Z）→ 同步 GitHub Release 兜底。
+/// Gitee 附件接口不返回 size/digest，故 Gitee 资产走 SelectAttested + SHA256SUMS 校验；
+/// GitHub 资产仍用自带的 sha256: digest。检查失败（无网 / 被墙 / 限流）一律静默或提示失败。
 /// </summary>
 internal static class UpdateChecker
 {
@@ -32,6 +34,8 @@ internal static class UpdateChecker
     private const string GiteeOwner = "libo1233212";
     private const string GiteeLatestApi = $"https://gitee.com/api/v5/repos/{GiteeOwner}/{RepoName}/releases/latest";
     private const string GiteeReleasesPage = $"https://gitee.com/{GiteeOwner}/{RepoName}/releases";
+    /// <summary>Gitee 附件没有 digest 字段，大小与 SHA-256 以仓库根目录的 SHA256SUMS 为准（master 分支）。</summary>
+    internal const string GiteeSumsUrl = $"https://gitee.com/{GiteeOwner}/{RepoName}/raw/master/SHA256SUMS";
     /// <summary>自检读取：主源 API（Gitee）</summary>
     internal const string PrimaryApi = GiteeLatestApi;
     // GitHub（回退源）—— 原 owner，自检 LatestApi 断言保持指向它
@@ -58,8 +62,8 @@ internal static class UpdateChecker
         PortableUpdate.Asset Full, string Source);
 
     /// <summary>取最新 Release 信息：Gitee 优先，失败回退 GitHub；都失败返回 null（静默）。
-    /// 两个源 tag 相同时优先取带可用校验资产（digest）的那个源——
-    /// Gitee 目前没有资产上传通道，安装包托管在 GitHub，但版本公告仍以 Gitee 为准。</summary>
+    /// 两个源 tag 相同时优先取带可用校验资产的那个源（Gitee 附件或 GitHub 资产），
+    /// 都没有则回退未校验信息（只能手动下载）。</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)
     {
         var gitee = await CheckSourceAsync(GiteeLatestApi, GiteeReleasesPage, "Gitee", ct).ConfigureAwait(false);
@@ -100,11 +104,37 @@ internal static class UpdateChecker
             var arch = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "x64", Architecture.X86 => "x86", _ => "" };
             tag = tag.Trim();
             var version = tag.TrimStart('v');
+            var asset = PortableUpdate.Select(root, CurrentVersion, version, arch, page);
+            var full = PortableUpdate.Select(root, version, version, arch, page);
+            if (source == "Gitee" && (asset == null || full == null))
+            {
+                var sums = await FetchGiteeSumsAsync(ct).ConfigureAwait(false);
+                if (sums != null)
+                {
+                    asset ??= PortableUpdate.SelectAttested(root, CurrentVersion, version, arch, page, sums);
+                    full ??= PortableUpdate.SelectAttested(root, version, version, arch, page, sums);
+                }
+            }
             return new ReleaseInfo(tag,
                 root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-                PortableUpdate.Select(root, CurrentVersion, version, arch, page),
-                PortableUpdate.Select(root, version, version, arch, page),
-                source);
+                asset, full, source);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>读取 Gitee 仓库的 SHA256SUMS（Gitee 附件缺 size/digest 时的校验来源）；失败返回 null，不影响主流程。</summary>
+    private static async Task<IReadOnlyDictionary<string, PortableUpdate.Checksum>> FetchGiteeSumsAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await Http.GetAsync(GiteeSumsUrl, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var map = PortableUpdate.ParseChecksums(text);
+            return map.Count > 0 ? map : null;
         }
         catch
         {

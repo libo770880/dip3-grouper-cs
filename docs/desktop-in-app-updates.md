@@ -17,4 +17,13 @@ Keep the matching full portable package in the same Release as a recovery option
 
 The `-Base` folder must be built from the released version tag (for example `git worktree add ../v1.5.2 v1.5.2` + `dotnet publish`), never from an intermediate or locally modified build: every manifest hash is compared against the files on the user's machine, so a delta cut against a different base fails preparation and the old client can only fall back to the full package (`v1.5.2` → `v1.5.3` was re-cut against tag `v1.5.2` for this reason).
 
-Update source: the latest Release is read from Gitee first with GitHub as fallback; because the Gitee Release API lists neither size nor SHA-256 for attachments, verified packages stay on GitHub and the Gitee Release carries the version notice.
+Update source: the latest Release is read from Gitee first with GitHub as fallback. Gitee attachments are hosted domestically, but the Gitee Release API returns only `name` + `browser_download_url` (no size / digest), so the client verifies Gitee assets against `SHA256SUMS` in the repository root (`<sha256> <size> <file-name>` per line, read from `raw/master/SHA256SUMS`). GitHub assets keep using their built-in `sha256:` digest as a second source.
+
+Publishing with the Gitee API (token in `tools/.gitee-token.local`, gitignored, or `GITEE_TOKEN`):
+
+```powershell
+python tools/gitee_release.py ensure v1.5.4 "医保智汇 v1.5.4" <notes-file>
+python tools/gitee_release.py upload v1.5.4 dist/release/DIP3-Desktop-delta-v1.5.3-to-v1.5.4-x64.zip dist/release/DIP3-Desktop-v1.5.4-x64.zip
+```
+
+Rewrite `SHA256SUMS` and push to both remotes before/after uploading so clients can verify the new assets. When both sources carry the release, a client prefers the side with verifiable assets (Gitee first once its attachment + `SHA256SUMS` entry exist).

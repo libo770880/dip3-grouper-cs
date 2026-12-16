@@ -5198,8 +5198,38 @@ internal static class SelfTest
                 throw new Exception("解读原文 Gitee 镜像地址写错：" + Dip3Grouper.JieduSource.GiteeRawUrl);
             if (!Dip3Grouper.JieduSource.Url.Contains("976ce73a34c94bdab08920c94d2b5df6.wps"))
                 throw new Exception("医保局回退地址丢失");
+            // Gitee 附件（接口无 size/digest）：改读仓库 SHA256SUMS 校验大小与 SHA-256
+            var sumsUrl = typeof(UpdateChecker).GetField("GiteeSumsUrl", flags)?.GetValue(null) as string ?? "";
+            if (!sumsUrl.Contains("gitee.com/libo1233212/dip3-grouper-cs/raw/master/SHA256SUMS"))
+                throw new Exception("Gitee SHA256SUMS 地址不正确：" + sumsUrl);
+            var h1 = new string('a', 64);
+            var h2 = new string('b', 64);
+            var sums = Dip3Grouper.PortableUpdate.ParseChecksums(
+                "# sha256  size  name\n" + h1 + " 842184 DIP3-Desktop-delta-v1.5.2-to-v1.5.3-x64.zip\nbad line\n" +
+                h2 + " 80463587 DIP3-Desktop-v1.5.3-x64.zip\n");
+            if (sums.Count != 2 || !sums.TryGetValue("DIP3-Desktop-delta-v1.5.2-to-v1.5.3-x64.zip", out var sum1) || sum1.Size != 842184 || sum1.Sha256 != h1)
+                throw new Exception("SHA256SUMS 解析错误，条数=" + sums.Count);
+            const string giteePage = "https://gitee.com/libo1233212/dip3-grouper-cs/releases";
+            using (var doc = System.Text.Json.JsonDocument.Parse(
+                "{\"assets\":[{\"name\":\"DIP3-Desktop-delta-v1.5.2-to-v1.5.3-x64.zip\",\"browser_download_url\":\"https://gitee.com/libo1233212/dip3-grouper-cs/releases/download/v1.5.3/DIP3-Desktop-delta-v1.5.2-to-v1.5.3-x64.zip\"},{\"name\":\"DIP3-Desktop-v1.5.3-x64.zip\",\"browser_download_url\":\"https://gitee.com/libo1233212/dip3-grouper-cs/releases/download/v1.5.3/DIP3-Desktop-v1.5.3-x64.zip\"}]}"))
+            {
+                var picked = Dip3Grouper.PortableUpdate.SelectAttested(doc.RootElement, "1.5.2", "1.5.3", "x64", giteePage, sums);
+                if (picked == null || !picked.Incremental || picked.Size != 842184 || picked.Digest != h1 || !picked.Url.StartsWith("https://gitee.com/", StringComparison.Ordinal))
+                    throw new Exception("Gitee 附件未被正确选为增量包");
+                // 无 SHA256SUMS 条目的文件不认
+                if (Dip3Grouper.PortableUpdate.SelectAttested(doc.RootElement, "1.5.0", "1.5.3", "x64", giteePage,
+                        new Dictionary<string, Dip3Grouper.PortableUpdate.Checksum>()) != null)
+                    throw new Exception("缺少校验条目的附件不应被接受");
+            }
+            // 非本仓库 / 非本版本目录的下载地址必须拒绝（防投放恶意链接）
+            using (var evil = System.Text.Json.JsonDocument.Parse(
+                "{\"assets\":[{\"name\":\"DIP3-Desktop-delta-v1.5.2-to-v1.5.3-x64.zip\",\"browser_download_url\":\"https://evil.example/releases/download/v1.5.3/DIP3-Desktop-delta-v1.5.2-to-v1.5.3-x64.zip\"}]}"))
+            {
+                if (Dip3Grouper.PortableUpdate.SelectAttested(evil.RootElement, "1.5.2", "1.5.3", "x64", giteePage, sums) != null)
+                    throw new Exception("非本仓库下载地址不应被接受");
+            }
             // PortableUpdate 必须同时接受 Gitee 与 GitHub 的本仓库下载地址
-            d($"当前 v{cur} · v 前缀/补零/后缀 tag/非法 tag 全部按预期判定 · 更新主源=Gitee，回退=GitHub");
+            d($"当前 v{cur} · v 前缀/补零/后缀 tag/非法 tag 全部按预期判定 · 更新主源=Gitee，回退=GitHub · Gitee 附件走 SHA256SUMS");
         });
 
         // ================= 汇总 =================

@@ -761,9 +761,9 @@ public partial class LixiangView : UserControl
     }
 
     // ==================================================================
-    // 解读辅导：检查国家医保局原文
-    // 原文地址固定（downfile.jsp?filename=976ce73a…wps），所以软件能记住它、
-    // 一点就比对；但绝不自动覆盖——发现新版只提示，用户点过才导入。
+    // 解读辅导：检查原文更新（Gitee 镜像优先，回退国家医保局）
+    // 原文地址固定（Gitee raw 镜像 / downfile.jsp?filename=976ce73a…wps），
+    // 所以软件能记住它、一点就比对；但绝不自动覆盖——发现新版只提示，用户点过才导入。
     // ==================================================================
 
     /// <summary>检查到、尚未应用的更新；提示条上「立即更新」用的就是它</summary>
@@ -823,7 +823,7 @@ public partial class LixiangView : UserControl
             if (manual)
                 MessageBox.Show(Window.GetWindow(this),
                     $"解读辅导已是最新：{res.RemoteIssues.Count} 期 · {res.RemoteTotal} 条。\n\n"
-                    + "（已核对国家医保局原文，内容与本地一致）",
+                    + $"（已核对{JieduSource.LastSource}原文，内容与本地一致）",
                     "检查解读更新", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -864,7 +864,8 @@ public partial class LixiangView : UserControl
     private static string JdUpdateText(JieduCheckResult r)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"官方原文：{r.RemoteIssues.Count} 期 · {r.RemoteTotal} 条");
+        var src = string.IsNullOrWhiteSpace(JieduSource.LastSource) ? "官方" : JieduSource.LastSource;
+        sb.Append($"{src}原文：{r.RemoteIssues.Count} 期 · {r.RemoteTotal} 条");
         sb.Append($"　本地：{r.LocalIssues.Count} 期 · {r.LocalTotal} 条");
         sb.Append('\n');
         sb.Append($"新增 {r.Added.Count} 条");

@@ -10,13 +10,16 @@ using Dip3Grouper;
 namespace Dip3GrouperApp.Desktop;
 
 /// <summary>
-/// GitHub Release 检查更新。
-/// 原理：启动后（以及点「检查更新」时）请求
-/// https://api.github.com/repos/&lt;owner&gt;/&lt;repo&gt;/releases/latest，
+/// Release 检查更新（Gitee 优先，GitHub 回退）。
+/// 原理：启动后（以及点「检查更新」时）依次请求
+/// Gitee: https://gitee.com/api/v5/repos/&lt;owner&gt;/{repo}/releases/latest
+/// GitHub: https://api.github.com/repos/&lt;owner&gt;/{repo}/releases/latest
+/// 两者返回字段一致（tag_name / body / assets[].browser_download_url），
 /// 优先下载匹配当前版本的增量包；没有增量包时使用校验过的整包。
-/// 仓库是公开的，因此整个流程不需要任何 Token / 登录。
+/// 仓库公开，整个流程不需要任何 Token / 登录。国内访问 Gitee 更快，故优先，
+/// Gitee 连不上（仓库未建 / 网络问题）才回退 GitHub，保证迁移期不失去更新能力。
 /// 发布新版本的固定动作：改 Directory.Build.props → publish-desktop.bat 重打包 →
-/// zip 安装目录 → GitHub 新建 Release（tag 用 vX.Y.Z）→ 上传 zip 资产。
+/// zip 安装目录 → Gitee 新建 Release（tag 用 vX.Y.Z）→ 上传 zip 资产（并同步 GitHub）。
 /// 检查失败（无网 / 被墙 / 限流）一律静默或提示失败，绝不影响主功能。
 /// </summary>
 internal static class UpdateChecker
@@ -24,8 +27,15 @@ internal static class UpdateChecker
     /// <summary>与程序程序集及菜单共用版本号。</summary>
     public static string CurrentVersion => AppVersion.Current;
 
-    private const string RepoOwner = "libo770880";
     private const string RepoName = "dip3-grouper-cs";
+    // Gitee（主源）—— 个人空间路径
+    private const string GiteeOwner = "libo1233212";
+    private const string GiteeLatestApi = $"https://gitee.com/api/v5/repos/{GiteeOwner}/{RepoName}/releases/latest";
+    private const string GiteeReleasesPage = $"https://gitee.com/{GiteeOwner}/{RepoName}/releases";
+    /// <summary>自检读取：主源 API（Gitee）</summary>
+    internal const string PrimaryApi = GiteeLatestApi;
+    // GitHub（回退源）—— 原 owner，自检 LatestApi 断言保持指向它
+    private const string RepoOwner = "libo770880";
     private const string LatestApi = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
     private const string ReleasesPage = $"https://github.com/{RepoOwner}/{RepoName}/releases";
 
@@ -43,14 +53,24 @@ internal static class UpdateChecker
 
     private static readonly SemaphoreSlim Gate = new(1);
 
-    public sealed record ReleaseInfo(string Tag, string Notes, PortableUpdate.Asset Asset, PortableUpdate.Asset Full);
+    /// <summary>Source = 命中的源（Gitee / GitHub）</summary>
+    public sealed record ReleaseInfo(string Tag, string Notes, PortableUpdate.Asset Asset,
+        PortableUpdate.Asset Full, string Source);
 
-    /// <summary>取最新 Release 信息；无 Release 或网络失败返回 null（静默）。</summary>
+    /// <summary>取最新 Release 信息：Gitee 优先，失败回退 GitHub；都失败返回 null（静默）。</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)
+    {
+        var rel = await CheckSourceAsync(GiteeLatestApi, GiteeReleasesPage, "Gitee", ct).ConfigureAwait(false);
+        if (rel is not null) return rel;
+        return await CheckSourceAsync(LatestApi, ReleasesPage, "GitHub", ct).ConfigureAwait(false);
+    }
+
+    private static async Task<ReleaseInfo> CheckSourceAsync(string api, string page, string source,
+        CancellationToken ct)
     {
         try
         {
-            using var resp = await Http.GetAsync(LatestApi, ct).ConfigureAwait(false);
+            using var resp = await Http.GetAsync(api, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
             var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
@@ -62,8 +82,9 @@ internal static class UpdateChecker
             var version = tag.TrimStart('v');
             return new ReleaseInfo(tag,
                 root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-                PortableUpdate.Select(root, CurrentVersion, version, arch),
-                PortableUpdate.Select(root, version, version, arch));
+                PortableUpdate.Select(root, CurrentVersion, version, arch, page),
+                PortableUpdate.Select(root, version, version, arch, page),
+                source);
         }
         catch
         {
@@ -131,21 +152,23 @@ internal static class UpdateChecker
             if (rel is null || !IsNewer(rel.Tag))
             {
                 if (!silent)
-                    MessageBox.Show(owner, rel == null ? "暂时无法连接 GitHub，请稍后重试。"
-                        : $"已是最新版本 v{CurrentVersion}。", "检查更新");
+                    MessageBox.Show(owner, rel == null ? "暂时无法连接 Gitee / GitHub，请稍后重试。"
+                        : $"已是最新版本 v{CurrentVersion}。\n\n（{rel.Source} 最新 Release：{rel.Tag}）", "检查更新");
                 return;
             }
             var app = AppContext.BaseDirectory;
             if (!File.Exists(Path.Combine(app, "hostfxr.dll")) || Path.GetFileName(Environment.ProcessPath) != AppUpdateClient.MainExeName ||
                 rel.Asset == null)
             {
-                if (MessageBox.Show(owner, $"发现新版本 {rel.Tag}。此安装需要手动下载，是否打开下载页？",
+                if (MessageBox.Show(owner, $"发现新版本 {rel.Tag}（来源 {rel.Source}）。此安装需要手动下载，是否打开下载页？",
                     "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No) == MessageBoxResult.Yes)
-                    OpenReleasesPage(ReleasesPage);
+                    OpenReleasesPage(rel.Source == "Gitee" ? GiteeReleasesPage : ReleasesPage);
                 return;
             }
-            if (!await InstallAsync(owner, rel, rel.Asset, app) && rel.Asset.Incremental && rel.Full != null && owner.IsLoaded)
-                await InstallAsync(owner, rel, rel.Full, app);
+            var page = rel.Source == "Gitee" ? GiteeReleasesPage : ReleasesPage;
+            if (!await InstallAsync(owner, rel, rel.Asset, app, rel.Source, page)
+                && rel.Asset.Incremental && rel.Full != null && owner.IsLoaded)
+                await InstallAsync(owner, rel, rel.Full, app, rel.Source, page);
         }
         catch (Exception ex)
         {
@@ -154,7 +177,8 @@ internal static class UpdateChecker
         finally { Gate.Release(); }
     }
 
-    private static async Task<bool> InstallAsync(Window owner, ReleaseInfo rel, PortableUpdate.Asset asset, string app)
+    private static async Task<bool> InstallAsync(Window owner, ReleaseInfo rel, PortableUpdate.Asset asset, string app,
+        string source, string page)
     {
         var mode = asset.Incremental ? "增量包" : "完整程序包";
         var notes = rel.Notes.Length > 500 ? rel.Notes[..500] + "…" : rel.Notes;
@@ -165,7 +189,7 @@ internal static class UpdateChecker
 
         using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         var bar = new ProgressBar { Height = 8, Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 16) };
-        var status = new TextBlock { Text = "正在连接 GitHub…" };
+        var status = new TextBlock { Text = $"正在连接 {source}…" };
         var stop = new Button { Content = "取消", Width = 78, HorizontalAlignment = HorizontalAlignment.Right };
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(status); panel.Children.Add(bar); panel.Children.Add(stop);
@@ -210,7 +234,7 @@ internal static class UpdateChecker
                     "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes;
             if (MessageBox.Show(owner, $"无法完成软件内更新：{ex.Message}\n\n是否打开手动下载页？",
                 "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
-                OpenReleasesPage(ReleasesPage);
+                OpenReleasesPage(page);
             return true;
         }
         finally
@@ -229,7 +253,8 @@ internal static class UpdateChecker
         }
         catch (Exception ex)
         {
-            MessageBox.Show("打开浏览器失败：" + ex.Message + $"\n\n请手动访问：{ReleasesPage}",
+            MessageBox.Show("打开浏览器失败：" + ex.Message +
+                $"\n\n请手动访问：\nGitee：{GiteeReleasesPage}\nGitHub：{ReleasesPage}",
                 "软件更新", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

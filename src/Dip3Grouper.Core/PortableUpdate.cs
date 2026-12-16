@@ -12,12 +12,24 @@ public static class PortableUpdate
     public sealed record FileHash(string Path, string Sha256);
     public sealed record Plan(string App, string Work, string[] Files, string[] RestartArgs);
 
+    /// <summary>默认 GitHub 源（兼容旧调用与测试）。</summary>
     public static Asset Select(JsonElement release, string current, string target, string architecture)
+        => Select(release, current, target, architecture,
+            "https://github.com/libo770880/dip3-grouper-cs/releases");
+
+    /// <summary>
+    /// 从 Release 的 assets 里挑选「匹配当前版本的差量包」，没有则退到完整包。
+    /// <paramref name="releasesPage"/> 是该 Release 所属仓库的 releases 页，用于校验下载 URL
+    /// 必须来自本仓库（Gitee / GitHub 都支持），防止被塞进恶意下载地址。
+    /// </summary>
+    public static Asset Select(JsonElement release, string current, string target, string architecture,
+        string releasesPage)
     {
         if (!release.TryGetProperty("assets", out var data) || data.ValueKind != JsonValueKind.Array) return null;
         if (!PlainVersion(current) || !PlainVersion(target) || architecture is not ("x64" or "x86")) return null;
         var delta = $"DIP3-Desktop-delta-v{current}-to-v{target}-{architecture}.zip";
         var full = $"DIP3-Desktop-v{target}-{architecture}.zip";
+        var expectedPrefix = (releasesPage ?? "").TrimEnd('/') + "/download/v" + target + "/";
         Asset Read(string name, bool incremental)
         {
             foreach (var item in data.EnumerateArray())
@@ -30,7 +42,9 @@ public static class PortableUpdate
                     !digest[7..].All(Uri.IsHexDigit) ||
                     !item.TryGetProperty("browser_download_url", out var address) || address.GetString() is not string url)
                     continue;
-                if (url != $"https://github.com/libo770880/dip3-grouper-cs/releases/download/v{target}/{name}") continue;
+                // 下载 URL 必须来自本仓库（Gitee 或 GitHub）的该版本 Release 目录
+                if (!url.StartsWith(expectedPrefix, StringComparison.Ordinal) ||
+                    !url.EndsWith("/" + name, StringComparison.Ordinal)) continue;
                 return new Asset(name, url, bytes, digest[7..], incremental);
             }
             return null;

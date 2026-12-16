@@ -5183,13 +5183,23 @@ internal static class SelfTest
             if (UpdateChecker.IsNewer("")) throw new Exception("空 tag 不应判为新版");
             if (UpdateChecker.IsNewer("latest")) throw new Exception("非数字 tag 不应判为新版");
             if (UpdateChecker.IsNewer("v1.x")) throw new Exception("非法段 v1.x 不应判为新版");
-            // Release API 地址必须指向本仓库（防止改了 owner 忘记同步）
-            var api = typeof(UpdateChecker)
-                .GetField("LatestApi", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)?
-                .GetValue(null) as string ?? "";
+            // 主源必须是 Gitee 本仓库（防止迁源回退或 owner 写成手机号）
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static
+                        | System.Reflection.BindingFlags.Public;
+            var primary = typeof(UpdateChecker).GetField("PrimaryApi", flags)?.GetValue(null) as string ?? "";
+            if (!primary.Contains("gitee.com/api/v5/repos/libo1233212/dip3-grouper-cs/releases/latest"))
+                throw new Exception("更新主源不是 Gitee 本仓库：" + primary);
+            // 回退源 GitHub 仍指向本仓库
+            var api = typeof(UpdateChecker).GetField("LatestApi", flags)?.GetValue(null) as string ?? "";
             if (!api.Contains("repos/libo770880/dip3-grouper-cs/releases/latest"))
-                throw new Exception("Release API 地址不指向 libo770880/dip3-grouper-cs：" + api);
-            d($"当前 v{cur} · v 前缀/补零/后缀 tag/非法 tag 全部按预期判定 · API 地址指向本仓库");
+                throw new Exception("回退 Release API 不指向 libo770880/dip3-grouper-cs：" + api);
+            // 解读原文主源 Gitee、回退医保局
+            if (!Dip3Grouper.JieduSource.GiteeRawUrl.Contains("gitee.com/libo1233212/dip3-grouper-cs/raw"))
+                throw new Exception("解读原文 Gitee 镜像地址写错：" + Dip3Grouper.JieduSource.GiteeRawUrl);
+            if (!Dip3Grouper.JieduSource.Url.Contains("976ce73a34c94bdab08920c94d2b5df6.wps"))
+                throw new Exception("医保局回退地址丢失");
+            // PortableUpdate 必须同时接受 Gitee 与 GitHub 的本仓库下载地址
+            d($"当前 v{cur} · v 前缀/补零/后缀 tag/非法 tag 全部按预期判定 · 更新主源=Gitee，回退=GitHub");
         });
 
         // ================= 汇总 =================

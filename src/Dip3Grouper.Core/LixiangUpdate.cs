@@ -19,17 +19,26 @@ namespace Dip3Grouper;
 /// <para>检查永远是「只读」的：<see cref="Compare"/> 只算差异，不写库；
 /// 用户在弹窗里点「是」之后才走 <see cref="Apply"/>，且先备份整份 lixiang.json。
 /// 这样即使新一期解析出问题，也只是一次可回滚的导入，而不是不可逆的覆盖。</para>
+/// <para>取数源：Gitee 仓库镜像优先（国内快、稳定），失败自动回退国家医保局原地址；
+/// 两者都是同一份 WPS 原文字节，解析与增量比对逻辑完全一致，故 <see cref="Compare"/> 不受影响。</para>
 /// </summary>
 public static class JieduSource
 {
-    /// <summary>国家医保局解读辅导原文（固定地址，文件内容随期次追加而变）</summary>
+    /// <summary>
+    /// 主源：Gitee 仓库里的解读原文镜像（raw 直链，公开仓库无需 token）。
+    /// 仓库/分支/路径约定见 README；把更新后的 WPS 原文推到这里即可，软件自动发现。
+    /// </summary>
+    public const string GiteeRawUrl =
+        "https://gitee.com/libo1233212/dip3-grouper-cs/raw/master/data/jiedu/976ce73a34c94bdab08920c94d2b5df6.wps";
+
+    /// <summary>国家医保局解读辅导原文（回退地址，固定，文件内容随期次追加而变）</summary>
     public const string Url =
         "https://www.nhsa.gov.cn/module/download/downfile.jsp?classid=0&filename=976ce73a34c94bdab08920c94d2b5df6.wps";
 
     /// <summary>原文文件名（写进 lixiang.json 的 source 字段，界面上显示就是这个短名）</summary>
     public const string FileName = "976ce73a34c94bdab08920c94d2b5df6.wps";
 
-    /// <summary>官网栏目页，下载失败时给用户手动下载的入口</summary>
+    /// <summary>官网栏目页，两个源都失败时给用户手动下载的入口</summary>
     public const string PortalUrl = "https://www.nhsa.gov.cn/";
 
     private static readonly HttpClient Http = CreateClient();
@@ -48,32 +57,67 @@ public static class JieduSource
         return c;
     }
 
-    /// <summary>下载原文。失败抛 <see cref="JieduSourceException"/>（消息已经翻译成人话）。</summary>
+    /// <summary>最近一次成功取数来自哪个源（Gitee / 医保局），供界面显示。</summary>
+    public static string LastSource { get; private set; } = "";
+
+    /// <summary>
+    /// 下载原文：Gitee 镜像优先，失败回退国家医保局原地址。
+    /// Gitee raw 文件不存在时会返回一段 HTML 提示页而非二进制，故用 <see cref="LooksLikeOle"/> 校验，
+    /// 避免把错误页当成原文解析出 0 条。两源都失败才抛 <see cref="JieduSourceException"/>。
+    /// </summary>
     public static async Task<byte[]> DownloadAsync(CancellationToken ct = default)
+    {
+        // 主源：Gitee（兼容 master / main 两种默认分支）
+        foreach (var raw in GiteeRawUrls())
+        {
+            var bytes = await TryFetchAsync(raw, ct, validOle: true).ConfigureAwait(false);
+            if (bytes is not null)
+            {
+                LastSource = "Gitee";
+                return bytes;
+            }
+        }
+        // 回退：国家医保局原地址（宽松校验）
+        var official = await TryFetchAsync(Url, ct).ConfigureAwait(false);
+        if (official is not null)
+        {
+            LastSource = "国家医保局";
+            return official;
+        }
+        throw new JieduSourceException(
+            "Gitee 镜像与国家医保局原文都取不到。\n请检查网络，或到 Gitee 仓库确认原文文件是否已上传。");
+    }
+
+    /// <summary>Gitee raw 候选地址：约定 master 优先，兼容 main。</summary>
+    private static IEnumerable<string> GiteeRawUrls()
+    {
+        yield return GiteeRawUrl;
+        yield return GiteeRawUrl.Replace("/raw/master/", "/raw/main/");
+    }
+
+    /// <summary>
+    /// 取单个地址；validOle=true 时额外校验 OLE 魔数（用于 Gitee 的 404 HTML 页），
+    /// 官方直链走宽松校验（仅长度），避免误伤非标准封装的 WPS。失败返回 null 静默换下一个源。
+    /// </summary>
+    private static async Task<byte[]> TryFetchAsync(string url, CancellationToken ct, bool validOle = false)
     {
         try
         {
-            using var resp = await Http.GetAsync(Url, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-                throw new JieduSourceException($"官方服务器返回 {(int)resp.StatusCode} {resp.ReasonPhrase}");
+            using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
             var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            if (bytes is null || bytes.Length < 1024)
-                throw new JieduSourceException("下载到的文件异常（内容不足 1 KB），可能被网络网关拦成了提示页");
+            if (bytes is null || bytes.Length < 1024) return null;
+            if (validOle && !LooksLikeOle(bytes)) return null;
             return bytes;
         }
-        catch (JieduSourceException) { throw; }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new JieduSourceException("连接超时（60 秒），当前网络访问不了国家医保局");
-        }
-        catch (HttpRequestException e)
-        {
-            throw new JieduSourceException("连不上国家医保局：" + e.Message);
-        }
-        catch (Exception e)
-        {
-            throw new JieduSourceException("下载失败：" + e.Message);
-        }
+        catch { return null; }   // 任一源失败都静默，交给上层换下一个源
+    }
+
+    /// <summary>OLE 复合文档魔数 D0 CF 11 E0 A1 B1 1A E1（.doc/.wps 均为该格式）。</summary>
+    private static bool LooksLikeOle(byte[] b)
+    {
+        ReadOnlySpan<byte> magic = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+        return b.Length >= magic.Length && b.AsSpan(0, magic.Length).SequenceEqual(magic);
     }
 
     public static string Sha256(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();

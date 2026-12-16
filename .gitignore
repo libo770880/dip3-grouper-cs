@@ -30,3 +30,7 @@ data/_backup/
 *.zip
 *.png
 
+
+# ---- 图标备份 / 运行时缓存（不入库）----
+*.ico.bak
+data/lixiang-check.json

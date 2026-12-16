@@ -896,6 +896,19 @@ dist/DIP3-Desktop/
 诊断入口：`--probe-main gf out.png@1024x728` / `@819x582`（@后缀模拟小屏，
 离屏会手动对齐 clamp 后的 MinWidth，否则 1060 下限把小尺寸顶回去）。
 
+**2026-12-16（v1.5.8）强化**：`WinFit` 从「只在两个大窗的 `OnSourceInitialized`
+显式调一次」升级为全局方案（`WinFit.Install()` 在 `App.OnStartup` 第一个窗口前注册）：
+
+1. **全窗口覆盖**：用 `EventManager.RegisterClassHandler(Window, LoadedEvent)` 兜住
+   主窗 / 后台窗 / 所有 new 出来的弹窗（更新进度、Wuhao 详情等），不必逐个挂；
+   离屏诊断窗按 `Left=-32000`/`Opacity<0.5` 自动豁免。
+2. **高度适中**：尺寸取「声明值 ∩ 工作区×92%」四周留边，低分辨率不再顶满任务栏；
+   下限同步降低避免顶回，且按首次声明尺寸缓存，重复钳制幂等不越缩越小。
+3. **动态重算**：`SystemEvents.DisplaySettingsChanged` + `Window.DpiChanged` 监听分辨率 /
+   缩放 / 插拔显示器变化，对存活窗口只收越界，不强放大用户已摆好的布局。
+4. 自检新增 `WinFit.FitSize` 纯逻辑用例：1920 保持 1300×870、1024×728→942×670、
+   800×560→736×515，小弹窗原尺寸不动。
+
 ### 9.4 分发打包与实机验证
 
 **打包**（产物 288 个文件，原 187 MB → zip 70.9 MB）：

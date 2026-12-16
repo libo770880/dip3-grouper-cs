@@ -42,6 +42,9 @@ public sealed class PriceAiSettings
     /// <summary>采样温度：政策解读取低值，避免自由发挥</summary>
     public double Temperature { get; set; } = 0.1;
 
+    /// <summary>是否启用流式打字机（SSE 边生成边显示）。支持 OpenAI 流式的模型都可用；老模型/内网模型若不支持可关掉回退一次性返回。</summary>
+    public bool Stream { get; set; } = true;
+
     /// <summary>单次回答最大 token 数</summary>
     public int MaxTokens { get; set; } = 1800;
 

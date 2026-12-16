@@ -35,7 +35,8 @@ public sealed class PriceAiReply
 public static class PriceAiClient
 {
     /// <summary>请求体构造（纯函数，自检可直接断言字段）。密钥不在这里。</summary>
-    public static string BuildRequestBody(PriceAiSettings cfg, List<PriceAiMessage> messages, int? maxTokens = null)
+    public static string BuildRequestBody(PriceAiSettings cfg, List<PriceAiMessage> messages, int? maxTokens = null,
+                                          bool stream = false)
     {
         cfg = PriceAiSettingsStore.Normalize(cfg);
         var payload = new Dictionary<string, object>
@@ -46,9 +47,61 @@ public static class PriceAiClient
                 .ToList(),
             ["temperature"] = cfg.Temperature,
             ["max_tokens"] = maxTokens ?? cfg.MaxTokens,
-            ["stream"] = false,
+            ["stream"] = stream,
         };
         return JsonSerializer.Serialize(payload, Js.Http);
+    }
+
+    /// <summary>流式响应里解析出的一块增量：可能是一段正文，也可能是结束标记或 usage 统计。</summary>
+    public sealed class StreamChunk
+    {
+        public bool Done { get; set; }
+        public string Delta { get; set; } = "";
+        public string Model { get; set; } = "";
+        public bool HasUsage { get; set; }
+        public int PromptTokens { get; set; }
+        public int CompletionTokens { get; set; }
+    }
+
+    /// <summary>
+    /// 解析 SSE 的一行 <c>data: {...}</c>（纯函数，自检可直接喂各种畸形行）。
+    /// 兼容思考型模型的 <c>reasoning_content</c>：正文为空时回落到它。
+    /// </summary>
+    public static StreamChunk ParseStreamLine(string line, PriceAiSettings cfg = null)
+    {
+        var c = new StreamChunk();
+        var raw = (line ?? "").Trim();
+        if (raw.Length == 0) return c;
+        if (raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) raw = raw[5..].Trim();
+        if (raw.Length == 0) return c;
+        if (string.Equals(raw, "[DONE]", StringComparison.OrdinalIgnoreCase)) { c.Done = true; return c; }
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("model", out var m) && m.ValueKind == JsonValueKind.String)
+                c.Model = m.GetString() ?? "";
+            if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
+            {
+                c.HasUsage = true;
+                if (u.TryGetProperty("prompt_tokens", out var pt) && pt.TryGetInt32(out var pv)) c.PromptTokens = pv;
+                if (u.TryGetProperty("completion_tokens", out var ct) && ct.TryGetInt32(out var cv)) c.CompletionTokens = cv;
+            }
+            if (root.TryGetProperty("choices", out var ch) && ch.ValueKind == JsonValueKind.Array && ch.GetArrayLength() > 0)
+            {
+                var first = ch[0];
+                if (first.TryGetProperty("delta", out var d) && d.ValueKind == JsonValueKind.Object)
+                {
+                    var text = "";
+                    if (d.TryGetProperty("content", out var cc) && cc.ValueKind == JsonValueKind.String) text = cc.GetString() ?? "";
+                    if (text.Length == 0 && d.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
+                        text = rc.GetString() ?? "";
+                    c.Delta = text;
+                }
+            }
+        }
+        catch { /* 容错的畸形行 / comment 行：当作无增量 */ }
+        return c;
     }
 
     /// <summary>把响应正文里可能回显的密钥抹掉（异常信息也要过这一道）。</summary>
@@ -175,6 +228,104 @@ public static class PriceAiClient
             var reply = ParseResponse(text, (int)resp.StatusCode, cfg);
             reply.ElapsedMs = sw.ElapsedMilliseconds;
             return reply;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new PriceAiReply { Message = "已取消本次解读。", ElapsedMs = sw.ElapsedMilliseconds };
+        }
+        catch (TaskCanceledException)
+        {
+            return new PriceAiReply
+            {
+                Message = $"请求超时（{cfg?.TimeoutSec ?? 90} 秒）。可在「设置」里调大超时，或换一个小一点的模型。",
+                ElapsedMs = sw.ElapsedMilliseconds,
+            };
+        }
+        catch (HttpRequestException e)
+        {
+            return new PriceAiReply
+            {
+                Message = "连不上模型接口：" + Redact(e.Message, cfg)
+                        + $"。请检查地址 {PriceAiSettingsStore.Endpoint(cfg?.BaseUrl)}、网络与院内代理。",
+                ElapsedMs = sw.ElapsedMilliseconds,
+            };
+        }
+        catch (Exception e)
+        {
+            return new PriceAiReply { Message = "调用失败：" + Redact(e.Message, cfg), ElapsedMs = sw.ElapsedMilliseconds };
+        }
+    }
+
+    /// <summary>
+    /// 流式对话（SSE）：边生成边把增量正文回调给 <paramref name="onDelta"/>，UI 可打字机式逐字显示。
+    /// 结束时返回一个完整的 <see cref="PriceAiReply"/>（Content 为全部正文，token/模型/耗时齐全），
+    /// 与非流式 ChatAsync 的返回结构一致，便于上层统一处理。任何失败都不抛异常、不带密钥。
+    /// </summary>
+    public static async Task<PriceAiReply> ChatStreamAsync(PriceAiSettings cfg, List<PriceAiMessage> messages,
+        Action<string> onDelta, CancellationToken ct = default)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            cfg = PriceAiSettingsStore.Normalize(cfg);
+            var check = PriceAiSettingsStore.Validate(cfg);
+            if (!check.Ok) return new PriceAiReply { Message = check.Message, ElapsedMs = sw.ElapsedMilliseconds };
+
+            var body = BuildRequestBody(cfg, messages, stream: true);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(cfg.TimeoutSec) };
+            using var req = new HttpRequestMessage(HttpMethod.Post, PriceAiSettingsStore.Endpoint(cfg.BaseUrl));
+            req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            if (cfg.ApiKey.Length > 0)
+                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + cfg.ApiKey);
+
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var err = ParseResponse(errText, (int)resp.StatusCode, cfg);
+                err.ElapsedMs = sw.ElapsedMilliseconds;
+                return err;
+            }
+
+            var sb = new StringBuilder();
+            var model = "";
+            var promptTokens = 0; var completionTokens = 0;
+            using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = new System.IO.StreamReader(stream, Encoding.UTF8);
+            string line;
+            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+            {
+                ct.ThrowIfCancellationRequested();
+                var chunk = ParseStreamLine(line, cfg);
+                if (chunk.Done) break;
+                if (chunk.Model.Length > 0) model = chunk.Model;
+                if (chunk.HasUsage)
+                {
+                    if (chunk.PromptTokens > 0) promptTokens = chunk.PromptTokens;
+                    if (chunk.CompletionTokens > 0) completionTokens = chunk.CompletionTokens;
+                }
+                if (chunk.Delta.Length > 0)
+                {
+                    sb.Append(chunk.Delta);
+                    onDelta?.Invoke(chunk.Delta);
+                }
+            }
+
+            var content = sb.ToString().Trim();
+            if (content.Length == 0)
+            {
+                return new PriceAiReply
+                {
+                    Message = "模型返回了空内容（可能是模型名不对、不支持流式或内容被过滤）。",
+                    ElapsedMs = sw.ElapsedMilliseconds,
+                };
+            }
+            return new PriceAiReply
+            {
+                Ok = true, Content = content, Model = model,
+                PromptTokens = promptTokens, CompletionTokens = completionTokens,
+                ElapsedMs = sw.ElapsedMilliseconds,
+            };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

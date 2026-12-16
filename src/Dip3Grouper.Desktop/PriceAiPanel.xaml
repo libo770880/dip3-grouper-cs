@@ -324,6 +324,10 @@
             </StackPanel>
           </Grid>
 
+          <CheckBox x:Name="CbStream" Content="流式打字机（边生成边显示，可随时停止；模型不支持流式时自动回退）"
+                    FontSize="11" Margin="0,2,0,10" Foreground="{DynamicResource B.Text}"
+                    ToolTip="用 SSE 流式接口逐字显示回答。DeepSeek / 百炼 / 混元 / 智谱等主流模型均支持；老旧或内网模型不支持时会自动改为一次性返回。" />
+
           <Border Padding="10,8" Background="{DynamicResource B.InfoBg}"
                   BorderBrush="{DynamicResource B.InfoBorder}" BorderThickness="1" CornerRadius="6">
             <TextBlock FontSize="10.5" TextWrapping="Wrap" LineHeight="16"

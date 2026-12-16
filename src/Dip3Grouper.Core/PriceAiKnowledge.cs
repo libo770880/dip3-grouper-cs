@@ -108,6 +108,45 @@ public static class PriceAiKnowledge
     private static readonly Regex HasLatin = new(@"[A-Za-z0-9]", RegexOptions.Compiled);
 
     /// <summary>
+    /// 物价咨询口语别称 → 立项指南规范词根。只收录在 data/lixiang.json 里确实存在的规范词，
+    /// 避免扩展出库里根本没有的词反而引入噪音。键为别称（小写，ASCII 用 OrdinalIgnoreCase 匹配），
+    /// 值为一个或多个规范词根。用途：用户问「核磁 / 剖腹产 / 彩超 / 拍片」，
+    /// 指南写的是「磁共振 / 剖宫产 / 彩色多普勒 / X线」，字面 n-gram 匹配不到，需要别名桥接。
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string[]> AliasToCanonical =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["核磁"] = new[] { "磁共振" },
+            ["核磁共振"] = new[] { "磁共振" },
+            ["mri"] = new[] { "磁共振" },
+            ["剖腹产"] = new[] { "剖宫产" },
+            ["彩超"] = new[] { "彩色多普勒" },
+            ["彩色b超"] = new[] { "彩色多普勒" },
+            ["b超"] = new[] { "B型超声" },
+            ["电脑断层"] = new[] { "计算机体层" },
+            ["电子计算机断层"] = new[] { "计算机体层" },
+            ["ct"] = new[] { "计算机体层" },
+            ["刮宫"] = new[] { "清宫" },
+            ["拍片"] = new[] { "X线" },
+            ["x光"] = new[] { "X线" },
+            ["内窥镜"] = new[] { "内镜" },
+        };
+
+    /// <summary>
+    /// 把一个词里出现的口语别称扩展成规范检索词（返回规范词数组，去重、不空）。
+    /// 纯函数，便于自检直接断言。
+    /// </summary>
+    public static string[] ExpandAliases(string word)
+    {
+        if (string.IsNullOrEmpty(word)) return Array.Empty<string>();
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in AliasToCanonical)
+            if (word.IndexOf(kv.Key, StringComparison.OrdinalIgnoreCase) >= 0)
+                foreach (var canon in kv.Value) set.Add(canon);
+        return set.ToArray();
+    }
+
+    /// <summary>
     /// 从自然语言问题里抽检索词：中文按连续块整体 + 2/3-gram 切片，编码/英文整块保留。
     /// 长词权重更高，因此「基本物耗」比「基本」「物耗」更能把相关条目顶上来。
     /// </summary>
@@ -126,10 +165,19 @@ public static class PriceAiKnowledge
             var token = LixiangStore.NormName(raw);
             if (token.Length < 2) continue;
 
-            if (HasLatin.IsMatch(token)) { Add(token, 4); continue; }
+            if (HasLatin.IsMatch(token))
+            {
+                Add(token, 4);
+                foreach (var canon in ExpandAliases(token)) Add(canon, 3);
+                continue;
+            }
 
             // 整块（长度 > 8 的长问句不整体入库，只靠切片）
             if (token.Length <= 8) Add(token, token.Length >= 4 ? 4 : 3);
+
+            // 口语别称 → 规范词根：用户说「核磁 / 剖腹产 / 彩超」，指南写作「磁共振 / 剖宫产 / 彩色多普勒」。
+            // 权重 3（等同 4-gram），足以把正确项目顶上来，又不会压过用户原词与整块命中。
+            foreach (var canon in ExpandAliases(token)) Add(canon, 3);
 
             // 2/3/4-gram：应对「换药包能不能另收」这类混在句子里的项目名。
             // 4-gram 权重给到 3，让「手法复位」这种连续长词比零散 2 字更能区分条目。
@@ -141,6 +189,42 @@ public static class PriceAiKnowledge
         }
 
         return map.Select(kv => (kv.Key, kv.Value)).OrderByDescending(x => x.Value).ToList();
+    }
+
+    /// <summary>追问里的指代词：出现这些且本轮换不出足够检索词时，要从上一轮补项目名。</summary>
+    private static readonly string[] CorefWords =
+    {
+        "它", "这个", "该项目", "该项目的", "此项目", "上面的", "刚才", "刚才那个", "前述", "该项目",
+        "上述", "这个项目", "这项", "该", "其", "再问", "还有", "那这个", "接着问",
+    };
+
+    /// <summary>
+    /// 判断问题是否依赖上文（含指代词，或检索词太少）。纯函数便于自检。
+    /// </summary>
+    public static bool NeedsCoreference(string question)
+    {
+        var q = (question ?? "").Trim();
+        if (q.Length == 0) return false;
+        foreach (var w in CorefWords)
+            if (q.Contains(w, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// 把上一轮的话题项目名并入本轮检索词：返回增强后的检索词列表。
+    /// 只在 <see cref="NeedsCoreference"/> 为真且给出了话题名时才加，避免无端污染普通问题。
+    /// 话题词权重给到 4（等同长整块），足以让正确项目回到候选里，又压不过本轮明确写出的词。
+    /// </summary>
+    public static List<(string Word, int Weight)> WithCoreference(
+        List<(string Word, int Weight)> keys, string topicName, string question)
+    {
+        if (string.IsNullOrWhiteSpace(topicName) || !NeedsCoreference(question)) return keys;
+        var merged = new List<(string Word, int Weight)>(keys);
+        var added = Keywords(topicName);
+        var have = new HashSet<string>(merged.Select(x => x.Word), StringComparer.OrdinalIgnoreCase);
+        foreach (var (word, weight) in added)
+            if (have.Add(word)) merged.Add((word, Math.Max(3, Math.Min(weight, 4))));
+        return merged;
     }
 
     private static int FieldScore(string field, List<(string Word, int Weight)> keys, int weight)
@@ -377,7 +461,19 @@ public static class PriceAiKnowledge
         if (st.Lixiang.State.Sections.Count == 0) st.Lixiang.Load();
         if (st.Dezhou.Items.Count == 0) st.Dezhou.Load();
 
-        var keys = Keywords(question);
+        // 追问消解：「它 / 这个项目 / 刚才那个」要从上一轮话题补项目名，否则检索词全是停用词、检索落空。
+        string topic = null;
+        if (NeedsCoreference(question) && history != null)
+        {
+            // 从最近一轮 user 提问里找出命中的指南项目名作为话题。
+            for (var i = history.Count - 1; i >= 0; i--)
+            {
+                if (history[i].Role != "user") continue;
+                var prev = SearchGuides(st, history[i].Content, 1);
+                if (prev.Count > 0) { topic = prev[0].Title; break; }
+            }
+        }
+        var keys = WithCoreference(Keywords(question), topic, question);
         var hasLocal = LocalPriceAvailable(region);
         // 候选池比送进模型的条数大：判断「有没有同名项目」要看全池，
         // 否则真命中的条目只要排在 TopK 之外就会被误标成「仅近似条文」。
@@ -399,7 +495,9 @@ public static class PriceAiKnowledge
             all.Add(e);
         }
 
-        var fuzzy = all.Count > 0 && !ExactProjectHit(question, guidePool);
+        // 追问消解后：话题项目已在 guidePool 里精确命中，不该因为本轮只有「它/加收项」而被误判成近似条文。
+        var fuzzy = all.Count > 0 && !ExactProjectHit(question, guidePool)
+                    && !(topic != null && ExactProjectHit(topic, guidePool));
         var ask = new PriceAiAsk
         {
             Question = question,
@@ -411,11 +509,15 @@ public static class PriceAiKnowledge
             JieduCount = all.Count(x => x.Kind == "jiedu"),
             PriceCount = all.Count(x => x.Kind == "price"),
             SystemPrompt = BuildSystemPrompt(region, all, hasLocal, fuzzy),
-            UserPrompt = "请依据上述证据回答下列问题：\n" + question,
+            UserPrompt = (topic != null
+                    ? $"（承接上文，本轮问题里的「它 / 这个项目」指“{topic}”。）\n"
+                    : "")
+                + "请依据上述证据回答下列问题：\n" + question,
         };
         ask.Status = all.Count == 0
             ? $"未检索到相关条文 · 地区 {region}"
             : $"引用 指南 {ask.GuideCount} · 解读 {ask.JieduCount} · 落地价 {ask.PriceCount} · 地区 {region}";
+        if (topic != null) ask.Status += $" · 已承接上文话题「{topic}」";
         if (fuzzy) ask.Status += " · 未找到完全同名项目（近似条文）";
         if (!hasLocal) ask.Status += "（本地价格表未收录，不报金额）";
         return ask;

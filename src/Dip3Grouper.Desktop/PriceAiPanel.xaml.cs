@@ -1,3 +1,4 @@
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -112,6 +113,7 @@ public partial class PriceAiPanel : UserControl
         EdtTemp.Text = _cfg.Temperature.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
         EdtTimeout.Text = _cfg.TimeoutSec.ToString();
         EdtMaxTokens.Text = _cfg.MaxTokens.ToString();
+        CbStream.IsChecked = _cfg.Stream;
         TxtSettingsStatus.Text = "";
         SyncProviderHint();
     }
@@ -177,7 +179,17 @@ public partial class PriceAiPanel : UserControl
             AddStatus("已就绪。直接输入项目名称或计价疑问，例如「换药项目的基本物耗能不能另收？」");
     }
 
-    private void AddBubble(string role, string content, string caption)
+    /// <summary>当前流式回答气泡的正文 / caption TextBlock 与已累积文本，供打字机逐段追加。</summary>
+    private TextBlock _streamText;
+    private TextBlock _streamCaption;
+    private readonly StringBuilder _streamBuffer = new();
+
+    private void AddBubble(string role, string content, string caption) => AddBubble(role, content, caption, out _, out _);
+
+    private void AddBubble(string role, string content, string caption, out TextBlock textOut)
+        => AddBubble(role, content, caption, out textOut, out _);
+
+    private void AddBubble(string role, string content, string caption, out TextBlock textOut, out TextBlock captionOut)
     {
         var user = role == "user";
         var border = new Border
@@ -193,9 +205,10 @@ public partial class PriceAiPanel : UserControl
         if (!user) Bind(border, Border.BorderBrushProperty, "B.Border");
 
         var sp = new StackPanel();
+        TextBlock cap = null;
         if (!string.IsNullOrEmpty(caption))
         {
-            var cap = new TextBlock
+            cap = new TextBlock
             {
                 Text = caption, FontSize = 10.5, Margin = new Thickness(0, 0, 0, 5),
                 TextWrapping = TextWrapping.Wrap, MaxWidth = 600,
@@ -214,7 +227,23 @@ public partial class PriceAiPanel : UserControl
         sp.Children.Add(tb);
         border.Child = sp;
         MsgList.Children.Add(border);
+        textOut = tb;
+        captionOut = cap;
         MsgScroll.ScrollToEnd();
+    }
+
+    /// <summary>移除消息区最后一个气泡（流式回退时撤掉空气泡用）。</summary>
+    private void RemoveLastBubble()
+    {
+        if (MsgList.Children.Count > 0) MsgList.Children.RemoveAt(MsgList.Children.Count - 1);
+        _streamText = null;
+        _streamCaption = null;
+    }
+
+    /// <summary>改写最后一个助手气泡的 caption（生成完成后补上耗时/依据）。</summary>
+    private void UpdateLastCaption(string caption)
+    {
+        if (_streamCaption != null) _streamCaption.Text = caption;
     }
 
     private void AddStatus(string text, bool error = false)
@@ -299,7 +328,39 @@ public partial class PriceAiPanel : UserControl
 
             SetBusy(true, $"已取到 {ask.Evidences.Count} 条证据，正在等待 {_cfg.Model} 回答…");
             var messages = PriceAiKnowledge.Messages(ask, _history, _cfg.HistoryTurns);
-            var reply = await PriceAiClient.ChatAsync(_cfg, messages, ct);
+
+            PriceAiReply reply;
+            if (_cfg.Stream)
+            {
+                // 打字机：先放一个空助手气泡，边生成边把增量文本刷进它的 TextBlock。
+                SetBusy(true, $"已取到 {ask.Evidences.Count} 条证据 · {_cfg.Model} 正在生成（可随时点「停止」）…");
+                _streamBuffer.Clear();
+                AddBubble("assistant", "", "正在生成…", out _streamText, out _streamCaption);
+                reply = await PriceAiClient.ChatStreamAsync(_cfg, messages, delta =>
+                {
+                    _streamBuffer.Append(delta);
+                    var snapshot = _streamBuffer.ToString();
+                    // 回调来自后台任务，必须切回 UI 线程更新控件。
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (_streamText != null) _streamText.Text = snapshot;
+                        MsgScroll.ScrollToEnd();
+                    });
+                }, ct);
+
+                if (!reply.Ok && _streamBuffer.Length == 0)
+                {
+                    // 一点正文都没出：可能模型/服务端不支持流式，回退一次性返回。先撤掉空气泡与提示。
+                    RemoveLastBubble();
+                    AddStatus("流式未返回内容，尝试一次性返回…");
+                    SetBusy(true, $"{_cfg.Model} 正在生成（一次性返回）…");
+                    reply = await PriceAiClient.ChatAsync(_cfg, messages, ct);
+                }
+            }
+            else
+            {
+                reply = await PriceAiClient.ChatAsync(_cfg, messages, ct);
+            }
 
             if (!reply.Ok)
             {
@@ -309,7 +370,20 @@ public partial class PriceAiPanel : UserControl
 
             _lastAnswer = reply.Content;
             var caption = $"依据 {ask.Evidences.Count} 条本机条文 · {_cfg.Model} · {reply.ElapsedMs} ms";
-            AddBubble("assistant", reply.Content, caption);
+            if (_cfg.Stream && _streamText != null)
+            {
+                // 流式气泡已在屏幕上：补齐正文（防漏最后一字）、改 caption，不再重复加气泡。
+                Dispatcher.Invoke(() =>
+                {
+                    _streamText.Text = reply.Content;
+                    UpdateLastCaption(caption);
+                    MsgScroll.ScrollToEnd();
+                });
+            }
+            else
+            {
+                AddBubble("assistant", reply.Content, caption);
+            }
             AddStatus($"输入 {reply.PromptTokens} / 输出 {reply.CompletionTokens} tokens。结论请以「查看引用」里的原文为准。");
 
             _history.Add(new PriceAiTurn { Role = "user", Content = q });
@@ -319,7 +393,21 @@ public partial class PriceAiPanel : UserControl
         }
         catch (OperationCanceledException)
         {
-            AddStatus("已取消本次解读。");
+            // 流式可能已经吐出部分正文：保留它，只把 caption 标成「已停止」，方便用户接着用。
+            if (_streamText != null && _streamBuffer.Length > 0)
+            {
+                _lastAnswer = _streamBuffer.ToString().Trim();
+                Dispatcher.Invoke(() =>
+                {
+                    UpdateLastCaption($"已停止 · 已生成 {_streamBuffer.Length} 字（内容可能不完整）");
+                    MsgScroll.ScrollToEnd();
+                });
+                AddStatus("已停止生成，上方为已返回的部分内容。");
+            }
+            else
+            {
+                AddStatus("已取消本次解读。");
+            }
         }
         catch (Exception ex)
         {
@@ -425,6 +513,7 @@ public partial class PriceAiPanel : UserControl
         next.PriceK = IntOf(EdtPriceK, next.PriceK);
         next.MaxTokens = IntOf(EdtMaxTokens, next.MaxTokens);
         next.TimeoutSec = IntOf(EdtTimeout, next.TimeoutSec);
+        next.Stream = CbStream.IsChecked ?? true;
         if (double.TryParse(EdtTemp.Text.Trim(), System.Globalization.NumberStyles.Float,
                             System.Globalization.CultureInfo.InvariantCulture, out var t)) next.Temperature = t;
         return next;
@@ -477,6 +566,9 @@ public partial class PriceAiPanel : UserControl
         _evidences = new List<PriceAiEvidence>();
         _lastAsk = null;
         _lastAnswer = "";
+        _streamBuffer.Clear();
+        _streamText = null;
+        _streamCaption = null;
         RefreshEvidence();
         ShowEvidence(false);
         Welcome();

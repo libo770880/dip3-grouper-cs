@@ -1325,6 +1325,135 @@ internal static class SelfTest
             d("请求体字段 / 401·404·429 / 思考型模型 / 空回答 / 密钥脱敏 + 本地假服务路径·鉴权·回包全通过");
         });
 
+        Check("物价解读 AI·流式打字机（SSE 解析 / 增量回调 / 汇总一致 / 别名检索）", d =>
+        {
+            // 1) 流式请求体：stream 必须为 true；密钥仍不进 body
+            var cfg = new PriceAiSettings
+            {
+                BaseUrl = "https://example.invalid/v1", ApiKey = "sk-stream-secret-9999",
+                Model = "fake-model", Region = "山东省德州市",
+            };
+            var sbody = PriceAiClient.BuildRequestBody(cfg,
+                new List<PriceAiMessage> { new() { Role = "user", Content = "计价单位？" } }, stream: true);
+            using (var doc = System.Text.Json.JsonDocument.Parse(sbody))
+                if (!doc.RootElement.GetProperty("stream").GetBoolean()) throw new Exception("流式请求体 stream 应为 true");
+            if (sbody.Contains(cfg.ApiKey)) throw new Exception("流式请求体带了密钥");
+
+            // 2) SSE 行解析：正文 / 思考型回落 / usage / [DONE] / 畸形行
+            var c1 = PriceAiClient.ParseStreamLine("data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"content\":\"依据 \"}}]}", cfg);
+            var c2 = PriceAiClient.ParseStreamLine("data: {\"choices\":[{\"delta\":{\"content\":\"[G1]\"}}]}", cfg);
+            var c3 = PriceAiClient.ParseStreamLine("data: {\"choices\":[{\"delta\":{\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":5}}", cfg);
+            var c4 = PriceAiClient.ParseStreamLine("data: {\"choices\":[{\"delta\":{\"content\":null,\"reasoning_content\":\"思考\"}}]}", cfg);
+            var cd = PriceAiClient.ParseStreamLine("data: [DONE]", cfg);
+            var cjunk = PriceAiClient.ParseStreamLine(": keep-alive", cfg);
+            if (c1.Delta != "依据 " || c2.Delta != "[G1]") throw new Exception("SSE 正文增量解析错");
+            if (!c3.HasUsage || c3.PromptTokens != 11 || c3.CompletionTokens != 5) throw new Exception("SSE 末尾 usage 解析错");
+            if (c4.Delta != "思考") throw new Exception("流式思考型模型 reasoning_content 回落失败");
+            if (!cd.Done || cjunk.Done || cjunk.Delta.Length != 0) throw new Exception("[DONE] / 注释行解析错");
+
+            // 3) 别名检索：口语说法必须桥接到指南规范名（核磁→磁共振 / 剖腹产→剖宫产 / 彩超→彩色多普勒 / 拍片→X线 / 刮宫→清宫）
+            if (!PriceAiKnowledge.ExpandAliases("核磁").Contains("磁共振")) throw new Exception("核磁未扩展为磁共振");
+            var st = App.State;
+            var racfg = PriceAiSettingsStore.Current.Clone();
+            racfg.TopK = 6; racfg.JieduK = 0; racfg.PriceK = 0;
+            (string Q, string MustContain)[] aliasCases =
+            {
+                ("核磁共振平扫怎么收费？", "磁共振"),
+                ("剖腹产的价格构成是什么？", "剖宫产"),
+                ("彩色多普勒超声能另收吗？", "彩色多普勒"),
+                ("拍片成像的计价单位是什么？", "X线"),
+                ("刮宫费包括哪些内容？", "清宫"),
+            };
+            foreach (var (qq, must) in aliasCases)
+            {
+                var rask = PriceAiKnowledge.Build(st, qq, racfg);
+                if (!rask.Evidences.Any(e => e.Kind == "guide" && e.Title.Contains(must)))
+                    throw new Exception($"口语问法「{qq}」没有检索到规范项目「{must}」：" +
+                        string.Join("、", rask.Evidences.Take(3).Select(e => e.Title)));
+            }
+
+            // 4) 端到端：本地 HttpListener 吐 SSE 流，验证逐块回调 + 最终汇总
+            int port;
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+            using var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Start();
+            string seenPath = "", seenAuth = "", seenBody = "";
+            var serve = Task.Run(async () =>
+            {
+                var ctx = await listener.GetContextAsync();
+                using var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                seenBody = await sr.ReadToEndAsync();
+                seenPath = ctx.Request.Url.AbsolutePath;
+                seenAuth = ctx.Request.Headers["Authorization"] ?? "";
+                var lines = new[]
+                {
+                    "data: {\"model\":\"fake-model\",\"choices\":[{\"delta\":{\"content\":\"依据 \"}}]}",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"[G1] 计价单位为次。\"}}]}",
+                    "data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":8}}",
+                    "data: [DONE]",
+                };
+                var payload = string.Join("\n\n", lines) + "\n\n";
+                var bytes = Encoding.UTF8.GetBytes(payload);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "text/event-stream";
+                ctx.Response.ContentLength64 = bytes.Length;
+                await ctx.Response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+                ctx.Response.Close();
+            });
+            var localCfg = cfg.Clone();
+            localCfg.BaseUrl = $"http://127.0.0.1:{port}/v1";
+            var deltas = new List<string>();
+            var reply = PriceAiClient.ChatStreamAsync(localCfg,
+                new List<PriceAiMessage> { new() { Role = "user", Content = "计价单位？" } },
+                s => deltas.Add(s)).GetAwaiter().GetResult();
+            serve.GetAwaiter().GetResult();
+            listener.Stop();
+
+            if (seenPath != "/v1/chat/completions" || seenAuth != "Bearer " + cfg.ApiKey)
+                throw new Exception("流式请求路径/鉴权头错：" + seenPath + " / " + seenAuth);
+            if (!seenBody.Contains("\"stream\":true")) throw new Exception("服务端没收到 stream:true");
+            if (deltas.Count < 2) throw new Exception("增量回调次数不足：" + deltas.Count);
+            if (string.Concat(deltas) != "依据 [G1] 计价单位为次。") throw new Exception("增量拼接不对：" + string.Concat(deltas));
+            if (!reply.Ok || reply.Content != "依据 [G1] 计价单位为次。" || reply.PromptTokens != 15)
+                throw new Exception("流式最终汇总不一致：" + reply.Message);
+            d("SSE 正文/思考型/usage/[DONE] 解析 + 5 组口语别名命中规范项目 + 本地假流逐块回调与汇总一致");
+        });
+
+        Check("物价解读 AI·追问消解（指代词识别 / 承接上文项目 / 不污染普通提问）", d =>
+        {
+            // 纯函数：指代词识别
+            if (!PriceAiKnowledge.NeedsCoreference("它的加收项能不能另收？")) throw new Exception("「它」没识别为追问");
+            if (!PriceAiKnowledge.NeedsCoreference("这个项目怎么计价？")) throw new Exception("「这个项目」没识别为追问");
+            if (PriceAiKnowledge.NeedsCoreference("鼻骨骨折复位费的计价单位是什么？")) throw new Exception("明确项目名被误判为追问");
+
+            // WithCoreference：只有追问 + 给了话题才补词
+            var baseKeys = PriceAiKnowledge.Keywords("能不能另收？");
+            var merged = PriceAiKnowledge.WithCoreference(baseKeys, "鼻骨骨折复位费", "它能不能另收？");
+            if (merged.Count <= baseKeys.Count) throw new Exception("追问没有并入话题检索词");
+            if (!merged.Any(x => x.Word.Contains("鼻骨"))) throw new Exception("话题项目词没进检索词");
+            var plain = PriceAiKnowledge.WithCoreference(baseKeys, "鼻骨骨折复位费", "换药怎么收费？");
+            if (plain.Count != baseKeys.Count) throw new Exception("非追问问题被话题词污染了");
+
+            // 端到端：上一轮问具体项目，本轮只问「它的加收项」，应承接同一项目而非检索落空。
+            var st = App.State;
+            var cfg = PriceAiSettingsStore.Current.Clone();
+            cfg.TopK = 6; cfg.JieduK = 2; cfg.PriceK = 0;
+            var history = new List<PriceAiTurn>
+            {
+                new() { Role = "user", Content = "鼻骨骨折复位费（闭合）的计价单位是什么？" },
+                new() { Role = "assistant", Content = "依据 [G1]，计价单位为次。" },
+            };
+            var ask = PriceAiKnowledge.Build(st, "它的加收项能不能单独收费？", cfg, history);
+            if (ask.Evidences.Count == 0) throw new Exception("追问检索落空（没有承接上文项目）");
+            if (!ask.Evidences.Any(e => e.Title.Contains("鼻骨骨折复位费")))
+                throw new Exception("追问没回到上一轮项目：" + string.Join("、", ask.Evidences.Take(3).Select(e => e.Title)));
+            if (!ask.UserPrompt.Contains("承接上文") || !ask.Status.Contains("承接上文"))
+                throw new Exception("user 消息 / 状态条没有标注承接的话题");
+            d("指代词识别 + 话题词并入检索 + 端到端追问回到同一项目 + 普通提问不被污染");
+        });
+
         Check("检索防抖（连续键入只触发一次 / 延迟生效 / 可取消）", d =>
         {
             var hits = 0;

@@ -57,12 +57,32 @@ internal static class UpdateChecker
     public sealed record ReleaseInfo(string Tag, string Notes, PortableUpdate.Asset Asset,
         PortableUpdate.Asset Full, string Source);
 
-    /// <summary>取最新 Release 信息：Gitee 优先，失败回退 GitHub；都失败返回 null（静默）。</summary>
+    /// <summary>取最新 Release 信息：Gitee 优先，失败回退 GitHub；都失败返回 null（静默）。
+    /// 两个源 tag 相同时优先取带可用校验资产（digest）的那个源——
+    /// Gitee 目前没有资产上传通道，安装包托管在 GitHub，但版本公告仍以 Gitee 为准。</summary>
     public static async Task<ReleaseInfo> CheckAsync(CancellationToken ct = default)
     {
-        var rel = await CheckSourceAsync(GiteeLatestApi, GiteeReleasesPage, "Gitee", ct).ConfigureAwait(false);
-        if (rel is not null) return rel;
-        return await CheckSourceAsync(LatestApi, ReleasesPage, "GitHub", ct).ConfigureAwait(false);
+        var gitee = await CheckSourceAsync(GiteeLatestApi, GiteeReleasesPage, "Gitee", ct).ConfigureAwait(false);
+        var github = await CheckSourceAsync(LatestApi, ReleasesPage, "GitHub", ct).ConfigureAwait(false);
+        if (gitee is null) return github;
+        if (github is null) return gitee;
+        if (TagNewer(github.Tag, gitee.Tag)) return github;
+        if (TagNewer(gitee.Tag, github.Tag)) return gitee;
+        return gitee.Asset is not null ? gitee : github.Asset is not null ? github : gitee;
+    }
+
+    /// <summary>tag a 是否比 tag b 新（独立于 CurrentVersion，用于比较两个源）。</summary>
+    private static bool TagNewer(string a, string b)
+    {
+        var x = ParseVersion(a);
+        var y = ParseVersion(b);
+        if (x is null || y is null) return false;
+        for (var i = 0; i < Math.Max(x.Length, y.Length); i++)
+        {
+            int p = i < x.Length ? x[i] : 0, q = i < y.Length ? y[i] : 0;
+            if (p != q) return p > q;
+        }
+        return false;
     }
 
     private static async Task<ReleaseInfo> CheckSourceAsync(string api, string page, string source,

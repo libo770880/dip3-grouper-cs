@@ -3816,6 +3816,27 @@ RowHeight="NaN" MinRowHeight="{DynamicResource DgRowHeight}"
 自检 #74 追加断言：标题栏右侧只剩「更多 + 通知」、主题按钮必须在下拉内、四个旧按钮不得残留；
 **124/124 PASS**。截图 `_shots/more.png`（1060×700 标题栏）与 `more-menu.png`（下拉面板）。
 
+### 9.54 检查更新 / 解读增量迁到 Gitee 优先（2026-12-16 16:2x）
+
+用户反馈「检查更新还是 GitHub」，且已授权 Gitee 连接器。排查根因有两条，均已解决：
+
+- **根因 1（owner 写错）**：早前 Gitee 迁移把 owner 写成手机号 `15066571897`，而真实 Gitee 空间路径是
+  登录名 `libo1233212`。错误的 owner 请求必 404，软件就回退 GitHub。本项目主线当时已由另一条工作线
+  升到 v1.5.2（`Directory.Build.props`），故本次**以远程 v1.5.2 主线为基础**重做迁移，本地早前那条
+  「医保智汇品牌 + 自建 DeltaUpdate」的平行线保存在 git 分支 `gitee-local-backup`，不合并、避免两套更新系统并存。
+- **根因 2（更新源）**：v1.5.2 主线的 `UpdateChecker` 只查 GitHub。改为 **Gitee 优先、GitHub 回退**：
+  - `UpdateChecker.CheckAsync` 先查 `gitee.com/api/v5/repos/libo1233212/dip3-grouper-cs/releases/latest`，
+    无结果/失败再查原 GitHub API；`ReleaseInfo` 带 `Source`，弹窗与进度条显示命中来源。
+  - `PortableUpdate.Select` 原本硬校验下载 URL 必须来自 GitHub，改为接受 **Gitee 或 GitHub 本仓库**的
+    `/releases/download/v<版本>/<资产名>`（仍强制 sha256 digest 校验，安全强度不变）。
+  - `LixiangUpdate.JieduSource` 增加 Gitee raw 镜像主源（`/raw/master/data/jiedu/<原文>.wps`，
+    master/main 都试），失败回退国家医保局原地址；OLE 文件头校验避免把 404 网页当原文解析。
+    `LixiangView` 提示里显示来源是 Gitee / 医保局。
+- **建仓/发版**：Gitee 公开仓库 `libo1233212/dip3-grouper-cs` 已建，Release `v1.5.2` 已发。
+  实测匿名 `releases/latest` 返回 **HTTP 200 / tag v1.5.2**。注意连接器建仓强制私有、无上传文件工具，
+  仓库公开与后续上传资产需本人在 Gitee 网页确认/操作（详见 §11）。
+- **验证**：编译 0 错误，**自检 124/124**（断言更新主源=Gitee、回退=GitHub、解读镜像=Gitee、医保局回退保留）。
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、
@@ -3892,22 +3913,34 @@ force push 清除；`settings.json` / `audit-log.json` 自此不入库，缺失�
 `bin/ obj/ dist/ _backups/ _shots/ data/_backup/` 及运行时状态
 `data/settings.json`、`data/audit-log.json`。真正入库约 200 文件 / 30MB（大头是 data/*.json 数据）。
 
-### 「检查更新」实现（v1.0.0 起）
-- `Desktop/UpdateChecker.cs`：程序集版本号 + GitHub
-  `releases/latest` API（8 秒超时，公开仓库免鉴权，UA 必带否则 403）；
+### 仓库
+- GitHub（回退）：<https://github.com/libo770880/dip3-grouper-cs>（公开，主分支 `main`）。
+- Gitee（主源，2026-12-16 起）：<https://gitee.com/libo1233212/dip3-grouper-cs>（公开，主分支 `master`）。
+  注意 owner 是登录名 `libo1233212`，不是手机号；写错会 404 导致回退 GitHub。
+
+### 「检查更新」实现（v1.0.0 起；v1.5.2 改 Gitee 优先）
+- `Desktop/UpdateChecker.cs`：程序集版本号（来自 `Directory.Build.props`）+ **Gitee 优先**的
+  `releases/latest` API（失败回退 GitHub）；两源都是公开仓库免鉴权，UA 必带否则 403。
   版本比较接受 `v1.2.3 / 1.2.3 / 1.2` 与后缀 tag，逐段补零比较，解析失败一律判「不更新」。
-- 启动静默检查挂 `App.RunWithSplashAsync`（只有新版才弹框）；手动入口是
-  主窗口右上「检查更新」按钮（`MainWindow.OnCheckUpdate`，结果弹窗明确告知，含已是最新）。
-- 「打开下载页」用 `Process.Start(UseShellExecute)` 跳浏览器，不做自动替换安装
-  （自替换要处理运行中 exe 解锁，后续版本再议）。
-- 自检 #123 锁版本比较规则与 API 地址（改 owner 忘同步会报错）。
+- `Core/PortableUpdate.cs`：从 Release assets 里挑**匹配当前版本的差量包**（`DIP3-Desktop-delta-v旧-to-v新-{arch}.zip`），
+  没有则退完整包；两者都强制 `sha256:` digest 校验 + 下载 URL 必须来自本仓库（Gitee/GitHub 均可），
+  校验不过绝不落盘。下载后生成替换计划，用 PowerShell 脚本在程序退出后替换并重启（保留本地数据/设置/收藏）。
+- 启动静默检查挂 `App.RunWithSplashAsync`（只有新版才弹框）；手动入口是主窗口右上「检查更新」按钮。
+- 自检锁版本比较规则 + 更新主源=Gitee/回退=GitHub + 解读镜像=Gitee（改 owner 或迁源忘同步会报错）。
 
 ### 发新版的固定动作
 1. 改 `Directory.Build.props` 中的 `<Version>` → 重新打包桌面版和 Web 版；
 2. `dist/` 下 zip 安装目录为 `DIP3-Desktop-vX.Y.Z.zip`
    （**排除** `data/settings.json`、`data/audit-log.json`，勿带密码哈希出厂）；
-3. GitHub 新建 Release：tag 用 `vX.Y.Z`，上传 zip 资产；
-4. 用户端启动即收到新版提示。
+3. 生成差量包与整包资产（命名 `DIP3-Desktop-vX.Y.Z-{x64|x86}.zip`、
+   `DIP3-Desktop-delta-v旧-to-v新-{x64|x86}.zip`），算好各自 `sha256:` digest 写进 Release 资产描述；
+4. **Gitee 新建 Release**：tag `vX.Y.Z`，上传上述资产（主源）；**同步 GitHub** Release（回退源）；
+5. 解读原文有更新时，覆盖 Gitee 仓库 `data/jiedu/976ce73a34c94bdab08920c94d2b5df6.wps`；
+6. 用户端启动即收到新版提示（来源显示 Gitee）。
+
+> 说明：Gitee 连接器当前只提供建仓/建 Release/读文件，没有改公开与上传资产的接口。
+> Release 资产与解读原文的上传需在 Gitee 网页手动完成；仓库公开状态也需在网页确认。
+> 未上传资产时，软件内更新会提示改走网页下载页（仍指向 Gitee），不影响其它功能。
 
 ### 11.2 已发版本台账
 

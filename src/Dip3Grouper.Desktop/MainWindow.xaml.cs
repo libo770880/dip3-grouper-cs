@@ -64,7 +64,7 @@ public partial class MainWindow : Window
         App.SettingsChanged += OnAppSettingsChanged;
 
         TxtUpdate.Text = "v" + UpdateChecker.CurrentVersion;
-        BtnUpdate.ToolTip = $"检查更新（当前版本 v{UpdateChecker.CurrentVersion}）：到 GitHub Release 下载新版本";
+        BtnUpdate.ToolTip = $"检查更新（当前版本 v{UpdateChecker.CurrentVersion}）：到 Gitee Release 下载新版本";
 
         // 「更多」下拉：点按钮toggle；因为 StaysOpen=False 时点按钮会先关面板，
         // 记下关闭时刻，250ms 内的再次点击视为「刚关掉」，不再重开（否则点一下关不掉）

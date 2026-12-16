@@ -32,9 +32,7 @@ public partial class CloseConfirmWindow : Window
     public CloseConfirmWindow(string appName = null)
     {
         InitializeComponent();
-        var name = string.IsNullOrWhiteSpace(appName) ? "程序" : appName.Trim();
-        TxtAskSub.Text = $"最小化到托盘后 {name} 继续在后台运行，通知公告照常接收；"
-                         + "双击托盘图标可随时唤回。选择「退出程序」则立即结束。";
+        TxtAskSub.Text = "留在后台继续运行、照常收通知；双击托盘图标唤回。退出则立即结束。";
     }
 
     // ==================================================================

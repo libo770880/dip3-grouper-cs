@@ -26,24 +26,27 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!-- ============ Color 型（供渐变 / 动画使用；普通控件请用下面 B.* 画刷） ============ -->
-  <Color x:Key="Color.Bg">#eef2f8</Color>
+  <Color x:Key="Color.Bg">#f3f6fa</Color>
   <Color x:Key="Color.Card">#ffffff</Color>
-  <Color x:Key="Color.Border">#e3e8ef</Color>
-  <Color x:Key="Color.BorderStrong">#d3d9e3</Color>
-  <Color x:Key="Color.Text">#17212e</Color>
-  <Color x:Key="Color.Muted">#5b6b81</Color>
-  <Color x:Key="Color.Faint">#9aa3b2</Color>
-  <Color x:Key="Color.Accent">#1d6fe0</Color>
-  <Color x:Key="Color.AccentHover">#1558b8</Color>
-  <Color x:Key="Color.AccentSoft">#e8f1fd</Color>
+  <Color x:Key="Color.Border">#e5eaf1</Color>
+  <Color x:Key="Color.BorderStrong">#cfd7e2</Color>
+  <Color x:Key="Color.Text">#1f2937</Color>
+  <Color x:Key="Color.Muted">#66707e</Color>
+  <Color x:Key="Color.Faint">#9aa6b8</Color>
+  <Color x:Key="Color.Accent">#1565c0</Color>
+  <Color x:Key="Color.AccentHover">#0d47a1</Color>
+  <Color x:Key="Color.AccentSoft">#eaf3fe</Color>
   <Color x:Key="Color.Ok">#16a34a</Color>
   <Color x:Key="Color.Warn">#d97706</Color>
-  <Color x:Key="Color.Danger">#dc2626</Color>
-  <Color x:Key="Color.RowAlt">#f8fafc</Color>
-  <Color x:Key="Color.RowHover">#eef4fe</Color>
-  <Color x:Key="Color.RowSelected">#dfeafb</Color>
-  <Color x:Key="Color.ScrollThumb">#c4cdd9</Color>
+  <Color x:Key="Color.Danger">#c62828</Color>
+  <Color x:Key="Color.RowAlt">#f7f9fc</Color>
+  <Color x:Key="Color.RowHover">#eaf3fe</Color>
+  <Color x:Key="Color.RowSelected">#dbeafe</Color>
+  <Color x:Key="Color.ScrollThumb">#bcc7d6</Color>
   <Color x:Key="Color.Top">#ffffff</Color>
+  <Color x:Key="Color.BrandBar">#1565c0</Color>
+  <Color x:Key="Color.BrandText">#ffffff</Color>
+  <Color x:Key="Color.BrandTextFaint">#c8ffffff</Color>
   <Color x:Key="Color.Sidebar">#1b2436</Color>
   <Color x:Key="Color.SidebarHead">#0f1728</Color>
   <Color x:Key="Color.SidebarText">#aab6cc</Color>
@@ -65,32 +68,36 @@
 
   <!-- ============ 画刷（页面用色统一走这些键） ============ -->
   <!-- 表面 -->
-  <SolidColorBrush x:Key="B.Bg" Color="#eef2f8" />
+  <SolidColorBrush x:Key="B.Bg" Color="#f3f6fa" />
   <SolidColorBrush x:Key="B.Card" Color="#ffffff" />
-  <SolidColorBrush x:Key="B.Border" Color="#e3e8ef" />
-  <SolidColorBrush x:Key="B.BorderStrong" Color="#d3d9e3" />
+  <SolidColorBrush x:Key="B.Border" Color="#e5eaf1" />
+  <SolidColorBrush x:Key="B.BorderStrong" Color="#cfd7e2" />
   <SolidColorBrush x:Key="B.Top" Color="#ffffff" />
+  <!-- 品牌标题栏：蓝底白字（红冲概念项目同款，固定色，不随主题换肤变化） -->
+  <SolidColorBrush x:Key="B.BrandBar" Color="#1565c0" />
+  <SolidColorBrush x:Key="B.BrandText" Color="#ffffff" />
+  <SolidColorBrush x:Key="B.BrandTextFaint" Color="#c8ffffff" />
   <SolidColorBrush x:Key="B.SoftBg" Color="#f7f9fc" />
   <SolidColorBrush x:Key="B.SoftBorder" Color="#e3eefb" />
   <SolidColorBrush x:Key="B.SegBg" Color="#e9eef6" />
 
   <!-- 文字 -->
-  <SolidColorBrush x:Key="B.Text" Color="#17212e" />
-  <SolidColorBrush x:Key="B.Muted" Color="#5b6b81" />
-  <SolidColorBrush x:Key="B.Faint" Color="#9aa3b2" />
+  <SolidColorBrush x:Key="B.Text" Color="#1f2937" />
+  <SolidColorBrush x:Key="B.Muted" Color="#66707e" />
+  <SolidColorBrush x:Key="B.Faint" Color="#9aa6b8" />
   <SolidColorBrush x:Key="B.InfoText" Color="#33455e" />
   <SolidColorBrush x:Key="B.WarnText" Color="#92400e" />
 
   <!-- 强调 -->
-  <SolidColorBrush x:Key="B.Accent" Color="#1d6fe0" />
-  <SolidColorBrush x:Key="B.AccentHover" Color="#1558b8" />
-  <SolidColorBrush x:Key="B.AccentSoft" Color="#e8f1fd" />
+  <SolidColorBrush x:Key="B.Accent" Color="#1565c0" />
+  <SolidColorBrush x:Key="B.AccentHover" Color="#0d47a1" />
+  <SolidColorBrush x:Key="B.AccentSoft" Color="#eaf3fe" />
   <SolidColorBrush x:Key="B.White" Color="#ffffff" />
 
   <!-- 语义 -->
   <SolidColorBrush x:Key="B.Ok" Color="#16a34a" />
   <SolidColorBrush x:Key="B.Warn" Color="#d97706" />
-  <SolidColorBrush x:Key="B.Danger" Color="#dc2626" />
+  <SolidColorBrush x:Key="B.Danger" Color="#c62828" />
   <SolidColorBrush x:Key="B.DangerSoft" Color="#f3c5c5" />
   <SolidColorBrush x:Key="B.DangerHover" Color="#e11d48" />
   <SolidColorBrush x:Key="B.InfoBg" Color="#f0f7ff" />
@@ -111,10 +118,10 @@
   <SolidColorBrush x:Key="B.DraftBorder" Color="#f5d78e" />
 
   <!-- 行态与交互 -->
-  <SolidColorBrush x:Key="B.RowAlt" Color="#f8fafc" />
-  <SolidColorBrush x:Key="B.RowHover" Color="#eef4fe" />
-  <SolidColorBrush x:Key="B.RowSelected" Color="#dfeafb" />
-  <SolidColorBrush x:Key="B.ScrollThumb" Color="#c4cdd9" />
+  <SolidColorBrush x:Key="B.RowAlt" Color="#f7f9fc" />
+  <SolidColorBrush x:Key="B.RowHover" Color="#eaf3fe" />
+  <SolidColorBrush x:Key="B.RowSelected" Color="#dbeafe" />
+  <SolidColorBrush x:Key="B.ScrollThumb" Color="#bcc7d6" />
   <SolidColorBrush x:Key="B.HoverBg" Color="#eef1f6" />
   <SolidColorBrush x:Key="B.FocusBg" Color="#fffdf5" />
 
@@ -167,7 +174,7 @@
   <FontFamily x:Key="Font.Mono">Consolas, Courier New</FontFamily>
 
   <!-- ============ 阴影（用 DropShadow 近似 CSS box-shadow） ============ -->
-  <DropShadowEffect x:Key="E.Card" BlurRadius="0" ShadowDepth="0" Direction="270"
-                    Color="#000000" Opacity="0" />
+  <DropShadowEffect x:Key="E.Card" BlurRadius="10" ShadowDepth="1" Direction="270"
+                    Color="#17212e" Opacity="0.10" />
 
 </ResourceDictionary>

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Dip3Grouper;
 
 /// <summary>
-/// DIP 3.0 分组器引擎（对齐 src/grouper.js）
+/// 医保智汇引擎（对齐 src/grouper.js）
 ///
 /// 分组流程（优先级从高到低）:
 ///   1. 先期分组（XQ）: 手术特征组合 / 新生儿出生体重档

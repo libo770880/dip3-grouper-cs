@@ -85,10 +85,11 @@ public partial class App : Application
         string importGuifan = null;
         string shotRelated = null;
         string shotClose = null;
+        string shotSplash = null;
         try
         {
             var home = ParseArgs(e.Args, out var jiceng, out selftest, out importDezhou, out importDezhouDraft,
-                out importDezhouUsage, out importGuifan, out shotRelated, out shotClose);
+                out importDezhouUsage, out importGuifan, out shotRelated, out shotClose, out shotSplash);
             Jiceng = jiceng;
             ResolveDataRoot(home);
             // 命令行导入模式会往控制台打中文报告，Windows 控制台默认 GBK 会花屏
@@ -118,6 +119,24 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Console.WriteLine("[shot-close] FAIL " + ex.Message);
+                DiagFinish(2);
+            }
+            return;
+        }
+
+        // 诊断模式：把启动页离屏渲染成 PNG（不开窗、不干扰桌面），
+        // 用法 --shot-splash <输出.png>
+        if (!string.IsNullOrWhiteSpace(shotSplash))
+        {
+            try
+            {
+                var code = SplashWindow.Shot(shotSplash);
+                Console.WriteLine("[shot-splash] " + (code ?? "OK"));
+                DiagFinish(string.IsNullOrEmpty(code) ? 0 : 2);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[shot-splash] FAIL " + ex.Message);
                 DiagFinish(2);
             }
             return;
@@ -660,11 +679,11 @@ public partial class App : Application
             _ = main.Dispatcher.BeginInvoke(new Action(() => main.DiagOpenPage(argv[showIdx + 1])),
                 System.Windows.Threading.DispatcherPriority.Loaded);
 
-        // 启动后静默检查 GitHub Release 新版本（8 秒超时，无网 / 最新版都不打扰）
+        // 启动后静默检查 Gitee Release 新版本（失败回退 GitHub；8 秒超时，无网 / 最新版都不打扰）
         UpdateChecker.CheckOnStartup(main);
 
-        // 解读辅导原文检查：地址固定，启动后静默核对一次（12 小时节流），
-        // 官方出了新一期才提示，且同一份原文只提示一次
+        // 解读辅导原文检查：Gitee 镜像优先（回退国家医保局），启动后静默核对一次（12 小时节流），
+        // 出了新一期才提示，且同一份原文只提示一次
         _ = AutoCheckJieduAsync(main);
 
         WarmupAsync(State);
@@ -729,7 +748,8 @@ public partial class App : Application
     private static string ParseArgs(string[] args, out bool jiceng, out bool selftest,
                                     out string importDezhou, out string importDezhouDraft,
                                     out string importDezhouUsage,
-                                    out string importGuifan, out string shotRelated, out string shotClose)
+                                    out string importGuifan, out string shotRelated, out string shotClose,
+                                    out string shotSplash)
     {
         jiceng = false;
         selftest = false;
@@ -739,6 +759,7 @@ public partial class App : Application
         importGuifan = null;
         shotRelated = null;
         shotClose = null;
+        shotSplash = null;
         string home = null;
         for (var i = 0; i < args.Length; i++)
         {
@@ -750,6 +771,7 @@ public partial class App : Application
             if (args[i] == "--import-guifan" && i + 1 < args.Length) { importGuifan = args[++i]; continue; }
             if (args[i] == "--shot-related" && i + 1 < args.Length) { shotRelated = args[++i]; continue; }
             if (args[i] == "--shot-close" && i + 1 < args.Length) { shotClose = args[++i]; continue; }
+            if (args[i] == "--shot-splash" && i + 1 < args.Length) { shotSplash = args[++i]; continue; }
             if (args[i] == "--home" && i + 1 < args.Length) home = args[++i];
         }
         return home;
@@ -787,7 +809,7 @@ public partial class App : Application
         MessageBox.Show(
             $"操作过程中出现未预期的错误：\n\n{e.Exception?.Message}\n\n" +
             "可以重试；若反复出现，请把此信息反馈给维护人员。",
-            SettingsStore.Current.AppName ?? "DIP 3.0 分组器", MessageBoxButton.OK, MessageBoxImage.Warning);
+            SettingsStore.Current.AppName ?? "医保智汇", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private static void ShowFatal(Exception ex)

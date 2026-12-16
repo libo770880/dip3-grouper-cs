@@ -54,7 +54,7 @@ internal sealed class ServerForm : Form
     {
         SuspendLayout();
 
-        Text = "DIP 3.0 分组器 · 数据服务";
+        Text = "医保智汇 · 数据服务";
         Icon = AppIcon();
         BackColor = Color.White;
         ClientSize = new Size(660, 548);
@@ -76,7 +76,7 @@ internal sealed class ServerForm : Form
 
         Controls.Add(new Label
         {
-            Text = "DIP 3.0 分组器",
+            Text = "医保智汇",
             Font = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold, GraphicsUnit.Point),
             ForeColor = Ui.Text,
             AutoSize = true,
@@ -350,7 +350,7 @@ internal sealed class ServerForm : Form
         menu.Items.Add("退出（停止服务）", null, (_, __) => AskExit());
 
         _tray.Icon = AppIcon();
-        _tray.Text = "DIP 3.0 分组器 · 数据服务";
+        _tray.Text = "医保智汇 · 数据服务";
         _tray.ContextMenuStrip = menu;
         _tray.Visible = true;
         _tray.DoubleClick += (_, __) => ShowPanel();

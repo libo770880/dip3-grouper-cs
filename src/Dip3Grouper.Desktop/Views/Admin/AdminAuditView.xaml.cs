@@ -279,7 +279,7 @@ public partial class AdminAuditView : UserControl
             Make(14, "桌面端", AuditAction.Update, "数据", "在线更新：病种库配置 / 导入信息 / 综合病组 共 3 个文件（指纹 174e68bb → 9c2a1d04）"),
             Make(21, "桌面端", AuditAction.Update, "客户端更新", "下载客户端 1.6.0 失败", false, "连接超时：更新源 10.0.0.12:3220 无响应"),
             Make(28, "网页端", AuditAction.Import, "映射与灰码", "导入医保编码映射表 映射表-2026Q4.xlsx：1 个区段 · 新增 412 行 · 更新 37 行 · 失败 0 行"),
-            Make(35, "网页端", AuditAction.Setting, "系统设置", "软件名称改为「DIP 3.0 分组器（德州）」"),
+            Make(35, "网页端", AuditAction.Setting, "系统设置", "软件名称改为「医保智汇（德州）」"),
             Make(43, "桌面端", AuditAction.Login, "后台登录", "桌面端登录失败：账号 admin", false, "口令不正确"),
             Make(52, "桌面端", AuditAction.Export, "审计日志", "导出审计日志 126 条 → 审计日志-20261011-2140.csv"),
             Make(61, "网页端", AuditAction.Delete, "德州物价", "删除物价项目 013315000010000（一次性使用无菌注射器）"),

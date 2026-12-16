@@ -6,7 +6,7 @@ using Dip3Grouper;
 namespace Dip3Grouper.Cli;
 
 /// <summary>
-/// DIP 3.0 分组器命令行（C# 版）—— 对应 Node 版 bin/cli.js、bin/batch.js、tools/build-config.js、tools/patch-config.js、tools/doc2txt.py
+/// 医保智汇命令行（C# 版）—— 对应 Node 版 bin/cli.js、bin/batch.js、tools/build-config.js、tools/patch-config.js、tools/doc2txt.py
 ///
 /// 用法:
 ///   Dip3Grouper.Cli group '{"主要诊断编码":"Z51.100x002","其他诊断编码":"C34.900","主要手术操作编码":"99.2503"}'
@@ -487,7 +487,7 @@ internal static class Program
     private static int PrintHelp(string cmd)
     {
         if (cmd != "help" && cmd.Length > 0) Console.Error.WriteLine($"未知命令: {cmd}");
-        Console.WriteLine(@"DIP 3.0 分组器（C# 版）
+        Console.WriteLine(@"医保智汇（C# 版）
 
 用法:
   Dip3Grouper.Cli group '<JSON病案>'          单条分组（未入组退出码 2）

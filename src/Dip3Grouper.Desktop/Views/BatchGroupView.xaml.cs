@@ -149,12 +149,12 @@ public partial class BatchGroupView : UserControl
         try
         {
             File.WriteAllBytes(dlg.FileName, bytes);
-            MessageBox.Show($"已保存：\n{dlg.FileName}", "DIP 3.0 分组器",
+            MessageBox.Show($"已保存：\n{dlg.FileName}", "医保智汇",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("保存失败：" + ex.Message, "DIP 3.0 分组器",
+            MessageBox.Show("保存失败：" + ex.Message, "医保智汇",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

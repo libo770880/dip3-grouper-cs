@@ -4,7 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:views="clr-namespace:Dip3GrouperApp.Desktop.Views"
         xmlns:local="clr-namespace:Dip3GrouperApp.Desktop"
-        Title="DIP 3.0 分组器"
+        Title="医保智汇"
         Icon="pack://application:,,,/Assets/app.ico"
         Width="1300" Height="870" MinWidth="1060" MinHeight="680"
         WindowStartupLocation="CenterScreen"
@@ -30,8 +30,9 @@
     </Grid.RowDefinitions>
 
     <!-- ================= 标题栏 ================= -->
-    <Border Grid.Row="0" Background="{DynamicResource B.Top}"
-            BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
+    <!-- 蓝底标题栏（红冲概念项目同款）：固定 B.BrandBar，不随换肤变色；文字一律白色系 -->
+    <Border Grid.Row="0" Background="{DynamicResource B.BrandBar}"
+            BorderBrush="{DynamicResource B.BrandBar}" BorderThickness="0">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
@@ -41,15 +42,16 @@
 
         <!-- 品牌 -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="16,0,24,0" VerticalAlignment="Center">
-          <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource B.LogoBox}">
-            <TextBlock x:Name="TxtLogo" Text="DIP" Foreground="{DynamicResource B.White}"
-                       FontSize="12.5" FontWeight="Bold"
+          <Border Width="32" Height="32" CornerRadius="7"
+                  Background="{DynamicResource B.BrandTextFaint}">
+            <TextBlock x:Name="TxtLogo" Text="医保" Foreground="{DynamicResource B.BrandBar}"
+                       FontSize="12" FontWeight="Bold"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-            <TextBlock x:Name="TxtAppName" Text="DIP 3.0 分组器" FontSize="15" FontWeight="Bold"
-                       Foreground="{DynamicResource B.Text}" LineHeight="17" />
-            <TextBlock x:Name="TxtSubtitle" FontSize="11" Foreground="{DynamicResource B.Muted}"
+          <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+            <TextBlock x:Name="TxtAppName" Text="医保智汇" FontSize="14.5" FontWeight="Bold"
+                       Foreground="{DynamicResource B.BrandText}" LineHeight="17" />
+            <TextBlock x:Name="TxtSubtitle" FontSize="10.5" Foreground="{DynamicResource B.BrandTextFaint}"
                        LineHeight="13" />
           </StackPanel>
         </StackPanel>
@@ -76,7 +78,7 @@
                     Margin="0,0,8,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
           <!-- 更多（⋮，2026-11-24）：行高 / 主题 / 检查更新 / 后台管理 收进一个下拉。
                标题栏原本四个药丸按钮并排，窗口一窄就挤；这里只留一个图标，铃铛（通知）单独保留。 -->
-          <Button x:Name="BtnMore" Style="{StaticResource Btn.Ghost}"
+          <Button x:Name="BtnMore" Style="{StaticResource Title.Ghost}"
                   Width="36" Height="30" MinHeight="30" Padding="0"
                   Click="OnToggleMore" ToolTip="更多：表格行高 / 界面主题 / 检查更新 / 后台管理">
             <TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="15"
@@ -84,7 +86,7 @@
           </Button>
 
           <!-- 通知公告：服务端后台发布 → 这里轮询取回（未读数角标 + 点击展开列表） -->
-          <Button x:Name="BtnNotice" Style="{StaticResource Btn.Ghost}"
+          <Button x:Name="BtnNotice" Style="{StaticResource Title.Ghost}"
                   Padding="10,0" Height="30" MinHeight="30" FontSize="12.5"
                   Click="OnToggleNotice" ToolTip="通知公告">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -101,16 +103,16 @@
           </Button>
 
 
-          <Border Width="1" Height="20" Background="{DynamicResource B.Border}" Margin="12,0" />
+          <Border Width="1" Height="20" Background="{DynamicResource B.BrandTextFaint}" Margin="10,0" />
 
-          <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Click="OnMinimize" ToolTip="最小化">
+          <Button x:Name="BtnMin" Style="{StaticResource Title.WinBtn}" Click="OnMinimize" ToolTip="最小化">
             <Path Style="{StaticResource WinIcon}" Data="M 0 5.5 L 11 5.5" />
           </Button>
-          <Button x:Name="BtnMax" Style="{StaticResource WinBtn}" Click="OnMaximize" ToolTip="最大化">
+          <Button x:Name="BtnMax" Style="{StaticResource Title.WinBtn}" Click="OnMaximize" ToolTip="最大化">
             <Path x:Name="MaxIcon" Style="{StaticResource WinIcon}"
                   Data="M 0.6 0.6 L 10.4 0.6 L 10.4 10.4 L 0.6 10.4 Z" />
           </Button>
-          <Button x:Name="BtnClose" Style="{StaticResource WinBtn.Close}" Click="OnClose" ToolTip="关闭">
+          <Button x:Name="BtnClose" Style="{StaticResource Title.WinBtn.Close}" Click="OnClose" ToolTip="关闭">
             <Path Style="{StaticResource WinIcon}"
                   Data="M 0.6 0.6 L 10.4 10.4 M 10.4 0.6 L 0.6 10.4" />
           </Button>
@@ -266,9 +268,9 @@
 
           <Border Height="1" Margin="8,4" Background="{DynamicResource B.Border}" />
 
-          <!-- 检查更新：启动时已静默查过 GitHub Release；这里手动再查，结果用弹窗明确告知 -->
+          <!-- 检查更新：启动时已静默查过 Gitee Release（失败回退 GitHub）；这里手动再查，结果用弹窗明确告知 -->
           <Button x:Name="BtnUpdate" Style="{StaticResource Btn.Menu}" Click="OnCheckUpdate"
-                  ToolTip="检查更新：到 GitHub Release 下载新版本">
+                  ToolTip="检查更新：到 Gitee Release 下载新版本">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

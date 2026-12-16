@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using Dip3Grouper;
 
 namespace Dip3GrouperApp.Desktop;
@@ -32,8 +35,6 @@ public partial class SplashWindow : Window
         var s = SettingsStore.Current;
         TxtLogo.Text = SettingsStore.LogoText;
         TxtAppName.Text = s.AppName;
-        TxtSubName.Text = string.IsNullOrWhiteSpace(s.AppSubName) ? "DIP 医保分组 · 桌面客户端" : s.AppSubName;
-        TxtFooter.Text = "数据目录：" + AppPaths.Root;
 
         Opacity = 0;
         Loaded += (_, _) =>
@@ -89,5 +90,34 @@ public partial class SplashWindow : Window
     private void RefreshScale()
     {
         if (Track.ActualWidth > 1) _scale = Track.ActualWidth;
+    }
+
+    // ==================================================================
+    // 离屏渲染取样（诊断用：--shot-splash &lt;输出.png&gt;）
+    // ==================================================================
+
+    /// <summary>把启动页按固定尺寸离屏渲染成 PNG；返回 null 表示成功。</summary>
+    public static string Shot(string outPath)
+    {
+        var w = new SplashWindow();
+        if (w.Content is not FrameworkElement root) return "窗口内容为空";
+
+        var size = new Size(w.Width, w.Height);
+        root.Measure(size);
+        root.Arrange(new Rect(size));
+        root.UpdateLayout();
+
+        // 离屏无动画：绕开 Report 里的动画，直接把进度条铺到 64%
+        w.Report(64, "正在载入病种库…");
+        w.Fill.BeginAnimation(WidthProperty, null);
+        w.Fill.Width = Math.Max(0, w.Track.ActualWidth * 0.64);
+        root.UpdateLayout();
+
+        var bmp = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(root);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        using (var fs = File.Create(outPath)) enc.Save(fs);
+        return null;
     }
 }

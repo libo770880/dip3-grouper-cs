@@ -25,7 +25,7 @@
           <Border x:Name="bd" Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="8" Padding="{TemplateBinding Padding}"
+                  CornerRadius="6" Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
@@ -127,38 +127,39 @@
     <Setter Property="BorderBrush" Value="{DynamicResource B.Accent}" />
   </Style>
 
-  <!-- 前台工作台导航 -->
+  <!-- 前台工作台导航（蓝底标题栏专用：白字 / 选中白底蓝字，红冲概念项目同款） -->
   <Style x:Key="Nav.Top" TargetType="RadioButton">
     <Setter Property="FontFamily" Value="{StaticResource Font.UI}" />
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="13.5" />
     <!-- 水平边距走 Padding：小屏紧凑模式（MainWindow.ApplyCompactNav）按窗口宽度收缩 -->
-    <Setter Property="Padding" Value="18,0" />
-    <Setter Property="Foreground" Value="{DynamicResource B.Muted}" />
+    <Setter Property="Padding" Value="15,0" />
+    <Setter Property="Foreground" Value="{DynamicResource B.BrandTextFaint}" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="tabSurface" Margin="2,8" CornerRadius="8"
-                  BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+          <Border x:Name="tabSurface" Margin="2,9" CornerRadius="6"
+                  BorderThickness="0" Background="Transparent">
             <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter Property="Foreground" Value="{DynamicResource B.Accent}" />
+              <Setter Property="Foreground" Value="{DynamicResource B.BrandBar}" />
               <Setter Property="FontWeight" Value="SemiBold" />
-              <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource B.AccentSoft}" />
+              <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource B.BrandText}" />
             </Trigger>
             <MultiTrigger>
               <MultiTrigger.Conditions>
                 <Condition Property="IsMouseOver" Value="True" />
                 <Condition Property="IsChecked" Value="False" />
               </MultiTrigger.Conditions>
-              <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
-              <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource B.HoverBg}" />
+              <Setter Property="Foreground" Value="{DynamicResource B.BrandText}" />
+              <Setter TargetName="tabSurface" Property="Background" Value="#29FFFFFF" />
             </MultiTrigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="tabSurface" Property="BorderBrush" Value="{DynamicResource B.Accent}" />
+              <Setter TargetName="tabSurface" Property="BorderBrush" Value="{DynamicResource B.BrandText}" />
+              <Setter TargetName="tabSurface" Property="BorderThickness" Value="1" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -866,6 +867,66 @@
   </Style>
 
   <!-- ==================================================================
+       品牌蓝标题栏专用按钮（红冲概念项目同款）：透明底 + 白字/白描边，
+       与蓝底融合；普通 Btn.Ghost / WinBtn 保持原样供浅色标题栏窗口使用。
+       ================================================================== -->
+  <Style x:Key="Title.Ghost" TargetType="Button" BasedOn="{StaticResource BtnBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource B.BrandText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource B.BrandTextFaint}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Padding" Value="10,0" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="#33FFFFFF" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- 蓝底上的窗口最小化/最大化：白线 + 悬停半透明白 -->
+  <Style x:Key="Title.WinBtn" TargetType="Button" BasedOn="{StaticResource WinBtn}">
+    <Setter Property="Foreground" Value="{DynamicResource B.BrandText}" />
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="bd" Background="Transparent" CornerRadius="6">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="bd" Property="Background" Value="#33FFFFFF" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 蓝底上的关闭键：悬停红底白字（红冲同款） -->
+  <Style x:Key="Title.WinBtn.Close" TargetType="Button" BasedOn="{StaticResource WinBtn}">
+    <Setter Property="Foreground" Value="{DynamicResource B.BrandText}" />
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="bd" Background="Transparent" CornerRadius="6">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="bd" Property="Background" Value="#C62828" />
+              <Setter Property="Foreground" Value="#FFFFFF" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ==================================================================
        通用小样式
        ================================================================== -->
   <BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -875,7 +936,7 @@
     <Setter Property="Background" Value="{DynamicResource B.Card}" />
     <Setter Property="BorderBrush" Value="{DynamicResource B.Border}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="16" />
   </Style>
 

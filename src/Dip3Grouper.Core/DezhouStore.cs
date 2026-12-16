@@ -766,13 +766,19 @@ public class DezhouPriceStore
     public bool LegacyCanceled(string code) => CanceledSet().Contains((code ?? "").Trim());
 
     /// <summary>
-    /// 某旧版物价行是否已作废（整行判定：编码直接命中，或同基础码同名补判）。
+    /// 某旧版物价行是否已作废（整行判定：编码直接命中，或同基础码同名补判，或加收项随主项作废）。
     /// <para>映射关系表引的是省对码，与本地对码表的字母后缀可能错位（<c>311400012</c> ↔ <c>311400012a</c>），
     /// 只按编码比对会漏判 —— 这类行在旧版物价里挂着「现行」，正是误标来源。同基础码 + 同名才补判，
     /// 跨码同名（如不同医疗机构级别的「知名专家」）不会误伤。</para>
+    /// <para>2026-12-05：废止表只列主码、不列加收项（如 <c>111000005 多学科门诊会诊</c> 作废，
+    /// 但 <c>111000005a 多学科会诊(每增加一个学科加收)</c> 不在表里）。加收项名称带括号后缀与
+    /// 主项对不上，同族补判也漏。故再加一条：带小写后缀的行，若其基础主码对应的旧版物价行
+    /// 已作废、且加收项名称包含主项名称，则随主项一并作废，现行标准继承主项。
+    /// 名称不含主项名的（如「知名专家」←「院内会诊」、「右心功能测定」←「左心功能测定」）
+    /// 属独立项目，不随主项作废，避免误伤。</para>
     /// </summary>
     public bool LegacyCanceled(DezhouLegacyItem it)
-        => FamilyCancelOf(it) != null || LegacyCanceled(it?.Code);
+        => FamilyCancelOf(it) != null || LegacyCanceled(it?.Code) || AddonMain(it) != null;
 
     /// <summary>同族补判：编码没直接命中时，按（基础码, 归一化名称）回查作废对照；未命中返回 null。</summary>
     private DezhouCancelItem FamilyCancelOf(DezhouLegacyItem it)
@@ -782,6 +788,86 @@ public class DezhouPriceStore
         if (code.Length == 0 || name.Length == 0) return null;
         if (CanceledSet().Contains(code)) return null;   // 直接命中走主判定，不走补判
         return CancelFamily().TryGetValue((BaseCode(code), name), out var c) ? c : null;
+    }
+
+    /// <summary>
+    /// 加收项随主项作废补判：带小写字母后缀的行（如 <c>111000005a</c>），
+    /// 若基础主码（<c>111000005</c>）在旧版物价里存在且已判作废、且本行名称包含主项名称，
+    /// 返回命中的主项行；否则 null。名称必须包含主项名：只认编码会误伤
+    /// 「知名专家」(111000002d←院内会诊)等独立项目。
+    /// <para>只回答「是否随主项作废」，不要求主项有替代项目——直接废止的主项，加收项照样作废。</para>
+    /// </summary>
+    private DezhouLegacyItem AddonMain(DezhouLegacyItem it)
+    {
+        var code = (it?.Code ?? "").Trim();
+        if (code.Length == 0 || !(code[^1] >= 'a' && code[^1] <= 'z')) return null;  // 只处理带小写后缀的加收项
+        var name = NormText(it?.Name);
+        if (name.Length == 0) return null;
+        var b = BaseCode(code);
+        if (!LegacyAddonBase().TryGetValue(b, out var mains)) return null;
+
+        // 名称匹配用括号前的主名（"(每增加一个学科加收)"等后缀不参与比对）
+        var mainName = NormText(MainPart(it?.Name));
+        foreach (var m in mains)
+        {
+            // 主项必须整体已作废（含其自身的同族补判），否则加收项不跟着作废
+            if (!LegacyCanceled(m)) continue;
+            var mn = NormText(MainPart(m.Name));
+            if (mn.Length == 0) continue;
+            // 正向：加收项名含主项名（"Ⅰ级护理(结核加收)" ← "Ⅰ级护理"）
+            if (mainName.Contains(mn, StringComparison.Ordinal)) return m;
+            // 反向子序列：主项名中间多了几个字（"多学科会诊" ← "多学科门诊会诊"、
+            // "屈伸指肌腱游离" ← "屈伸指肌腱游离移植术"）。逐字按顺序出现即认，
+            // 但"知名专家"←"院内会诊"、"右心功能测定"←"左心功能测定"不成立，不误伤。
+            if (mn.Length > mainName.Length && IsSubsequence(mainName, mn)) return m;
+        }
+        return null;
+    }
+
+    /// <summary>取中文括号/半角括号前的主名（"多学科会诊(每增加一个学科加收)" → "多学科会诊"）。</summary>
+    private static string MainPart(string v)
+    {
+        var s = v ?? "";
+        var i = s.IndexOfAny(new[] { '（', '(' });
+        return i < 0 ? s : s[..i];
+    }
+
+    /// <summary>s 是否为 t 的子序列（逐字按顺序出现，允许中间插字）。</summary>
+    private static bool IsSubsequence(string s, string t)
+    {
+        if (s.Length == 0 || s.Length >= t.Length) return false;
+        var j = 0;
+        foreach (var ch in t)
+            if (j < s.Length && ch == s[j]) j++;
+        return j == s.Length;
+    }
+
+    /// <summary>加收项继承主项的作废对照行（供现行标准/链接列继承）；主项无替代项目时返回 null。</summary>
+    private DezhouCancelItem AddonOf(DezhouLegacyItem it)
+    {
+        var m = AddonMain(it);
+        if (m == null) return null;
+        var b = BaseCode((m.Code ?? "").Trim());
+        return FamilyCancelOf(m) ?? Cancels.FirstOrDefault(x =>
+            !x.Pending && !x.Keep && (x.OldCode ?? "").Trim() == b && !string.IsNullOrEmpty(x.NewCode));
+    }
+
+    /// <summary>旧版物价「编码 → 行」索引（懒构建；供加收项按基础码找主项）。</summary>
+    private Dictionary<string, List<DezhouLegacyItem>> _legacyAddonBase;
+
+    private Dictionary<string, List<DezhouLegacyItem>> LegacyAddonBase()
+    {
+        if (_legacyAddonBase != null) return _legacyAddonBase;
+        var map = new Dictionary<string, List<DezhouLegacyItem>>(StringComparer.Ordinal);
+        foreach (var it in Legacy)
+        {
+            var c = (it?.Code ?? "").Trim();
+            if (c.Length == 0) continue;
+            if (!map.TryGetValue(c, out var list)) map[c] = list = new List<DezhouLegacyItem>();
+            list.Add(it);
+        }
+        _legacyAddonBase = map;
+        return map;
     }
 
     /// <summary>同族补判索引（懒构建；只收非拟作废、非划线保留的行）。</summary>
@@ -834,7 +920,7 @@ public class DezhouPriceStore
     {
         var s = LegacyCurrentStd(it?.Code);
         if (s.Length > 0) return s;
-        var c = FamilyCancelOf(it);
+        var c = FamilyCancelOf(it) ?? AddonOf(it);
         return c == null ? "" : LegacyCurrentStd(c.OldCode);
     }
 
@@ -866,7 +952,7 @@ public class DezhouPriceStore
     {
         var direct = CancelOf(it?.Code);
         if (direct.Count > 0) return direct;
-        var c = FamilyCancelOf(it);
+        var c = FamilyCancelOf(it) ?? AddonOf(it);
         return c == null ? new List<DezhouCancelItem>() : CancelOf(c.OldCode);
     }
 

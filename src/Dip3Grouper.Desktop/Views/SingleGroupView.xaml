@@ -5,28 +5,10 @@
   <!-- 统一节奏：外层左右 20 / 上下 16，内容占满窗口 -->
   <Grid Margin="20,16,20,16">
     <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- 页面标题 -->
-    <Border Grid.Row="0" CornerRadius="14" Padding="22,15" Margin="0,0,0,14"
-            Background="{DynamicResource B.Accent}">
-      <DockPanel>
-        <Border DockPanel.Dock="Right" VerticalAlignment="Center" Padding="10,6"
-                BorderBrush="{DynamicResource B.White}" BorderThickness="1" CornerRadius="7">
-          <TextBlock Text="01 病案录入   →   02 分组结果" FontSize="12" Foreground="{DynamicResource B.White}" />
-        </Border>
-        <StackPanel>
-          <TextBlock Text="DIP 3.0 · 分组工作台" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.White}" />
-          <TextBlock Text="单条分组" Margin="0,2,0,3" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource B.White}" />
-          <TextBlock Text="录入病案信息，查看分组结果与规则命中过程。"
-                     FontSize="13" Foreground="{DynamicResource B.White}" />
-        </StackPanel>
-      </DockPanel>
-    </Border>
-
-    <Grid Grid.Row="1">
+    <Grid Grid.Row="0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="5*" MinWidth="415" MaxWidth="560" />
         <ColumnDefinition Width="7*" />

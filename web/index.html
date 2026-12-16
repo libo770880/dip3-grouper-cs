@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DIP 3.0 分组器</title>
+<title>医保智汇</title>
 <script>
   /* 首屏防闪：样式生效前先把上次选的主题挂到 <html data-theme>，否则会先闪一下默认蓝 */
   try { var _th = localStorage.getItem('dip3.theme'); if (_th && _th !== 'azure') document.documentElement.dataset.theme = _th; } catch (e) {}
@@ -1061,20 +1061,6 @@
     .nav-right .nb-bell .ico, #themeBtn span:first-child { display: none; }
     #nbDrawer { max-width: 100%; }
   }
-  /* Flat visual language: surfaces, borders and spacing carry hierarchy. */
-  :root { --shadow: 0 1px 2px rgba(23,33,46,.04); --radius: 10px; }
-  .navbar { box-shadow: none; border-bottom-color: var(--border-strong); }
-  .nav-logo .logo-box { background: var(--accent); box-shadow: none; }
-  .work-hero { background: var(--accent); box-shadow: none; border: 0; }
-  .work-hero::before, .work-hero::after { display: none; }
-  .work-card, .panel, .result-card { box-shadow: none; }
-  .work-card { border-radius: 10px; }
-  .work-card-title { background: var(--soft-bg); }
-  .work-fields input:not([type=checkbox]), .work-fields select { border-radius: 7px; }
-  .primary { box-shadow: none !important; }
-  .badge { box-shadow: none; background-image: none !important; }
-  .result-card { background: var(--soft-bg); }
-  .trace-box, .chain-box, .jd-item { box-shadow: none !important; }
 </style>
 </head>
 <body>
@@ -1085,7 +1071,7 @@
     <div class="nav-logo">
       <div class="logo-box" id="navMark">DIP</div>
       <div>
-        <div class="t1" id="navName">DIP 3.0 分组器</div>
+        <div class="t1" id="navName">医保智汇</div>
         <div class="t2" id="navSub">国家医保 DIP 3.0 分组方案</div>
       </div>
     </div>
@@ -1141,10 +1127,6 @@
 
 <!-- ============ 单条分组 ============ -->
 <div id="panelSingle" class="panel">
-  <header class="work-hero">
-    <div><div class="overline">DIP 3.0 · 分组工作台</div><h1>单条分组</h1><p>录入病案信息，查看分组结果与规则命中过程。</p></div>
-    <div class="work-flow" aria-hidden="true"><span>01 病案录入</span><span>→</span><span>02 分组结果</span></div>
-  </header>
   <div class="grid">
     <section class="work-card" aria-labelledby="caseHeading">
       <div class="work-card-title"><span class="step" aria-hidden="true">01</span><div><h2 id="caseHeading">病案录入</h2><p>主要诊断与主要手术操作至少填写一项。</p></div></div>

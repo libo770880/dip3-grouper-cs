@@ -94,7 +94,7 @@ public sealed class AppSettings
 /// <summary>settings.json 的读写与账号校验。</summary>
 public static class SettingsStore
 {
-    public const string DefaultAppName = "DIP 3.0 分组器";
+    public const string DefaultAppName = "医保智汇";
     public const string DefaultUser = "admin";
     public const string DefaultPassword = "admin123";
     public const string DefaultTheme = "azure";

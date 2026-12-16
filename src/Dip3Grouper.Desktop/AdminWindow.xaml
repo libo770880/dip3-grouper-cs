@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:admin="clr-namespace:Dip3GrouperApp.Desktop.Views.Admin"
-        Title="DIP 3.0 分组器 · 后台管理"
+        Title="医保智汇 · 后台管理"
         Width="1220" Height="820" MinWidth="1000" MinHeight="660"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource B.Bg}"
@@ -29,7 +29,7 @@
         <Border DockPanel.Dock="Top" Background="{DynamicResource B.SidebarHead}" Padding="16,14">
           <StackPanel Orientation="Horizontal">
             <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource B.LogoBox}">
-              <TextBlock x:Name="TxtSideLogo" Text="DIP" Foreground="{DynamicResource B.White}"
+              <TextBlock x:Name="TxtSideLogo" Text="医保" Foreground="{DynamicResource B.White}"
                          FontSize="11.5" FontWeight="Bold"
                          HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
@@ -37,7 +37,7 @@
               <TextBlock Text="后台管理" Foreground="{DynamicResource B.White}" FontSize="14"
                          FontWeight="Bold" LineHeight="16" />
               <TextBlock x:Name="TxtSideAppName" Foreground="{DynamicResource B.SidebarTextFaint}"
-                         FontSize="11" LineHeight="13" Text="DIP 3.0 分组器" />
+                         FontSize="11" LineHeight="13" Text="医保智汇" />
             </StackPanel>
           </StackPanel>
         </Border>

@@ -11,6 +11,7 @@ Usage:
   python tools/gitee_release.py upload <tag> <file> [<file> ...]
   python tools/gitee_release.py put-file <branch> <repo-path> <local-file> <commit-message>
 """
+import base64
 import json
 import mimetypes
 import os
@@ -104,16 +105,23 @@ def upload(tag, files):
 
 
 def put_file(branch, repo_path, local, message):
-    content = open(local, "rb").read().decode("utf-8")
+    # Gitee contents API：新增用 POST、更新用 PUT；content 必须是 base64；
+    # 更新时必须带当前文件 sha，否则报「文件名已存在」。GET 拿不到（文件不存在）才走 POST。
+    content = base64.b64encode(open(local, "rb").read()).decode("ascii")
     form = {"access_token": token(), "content": content, "message": message, "branch": branch}
+    cur = None
     try:
         cur = get("/contents/" + urllib.parse.quote(repo_path), ref=branch)
-        form["sha"] = cur["sha"]
     except SystemExit:
         pass  # new file
-    _, res = request("POST", f"{API}/contents/{urllib.parse.quote(repo_path)}",
+    if isinstance(cur, dict) and cur.get("sha"):
+        form["sha"] = cur["sha"]
+        method = "PUT"
+    else:
+        method = "POST"
+    _, res = request(method, f"{API}/contents/{urllib.parse.quote(repo_path)}",
                      json.dumps(form).encode(), {"Content-Type": "application/json"})
-    print("put-file:", res.get("commit", {}).get("sha", "")[:10], repo_path)
+    print("put-file:", method, res.get("commit", {}).get("sha", "")[:10], repo_path)
 
 
 def main():

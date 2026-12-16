@@ -69,6 +69,9 @@ public partial class App : Application
         // 表格密度跟随本机偏好（紧凑 / 标准）：必须在建窗之前写进全局资源，
         // 否则首屏会先按 XAML 默认 26 画一遍、切换后再跳一次。
         UiPrefs.Apply();
+        // 窗口工作区适配：全局注册一次，覆盖主窗 / 后台窗 / 各类弹窗；
+        // 一定要在任何窗口创建前安装（诊断离屏窗会按 Left=-32000 自动豁免）。
+        WinFit.Install();
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             var ex = args.ExceptionObject as Exception;

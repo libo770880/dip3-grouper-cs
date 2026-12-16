@@ -5438,6 +5438,77 @@ internal static class SelfTest
             d($"当前 v{cur} · v 前缀/补零/后缀 tag/非法 tag 全部按预期判定 · 更新主源=Gitee，回退=GitHub · Gitee 附件走 SHA256SUMS");
         });
 
+        Check("双架构增量更新（x86 / x64 各按自身资产名挑选，互不串包）", d =>
+        {
+            // 同一 Release 挂两套架构资产；x86 进程只应挑到 -x86，x64 只挑到 -x64。
+            const string page = "https://gitee.com/libo1233212/dip3-grouper-cs/releases";
+            const string deltaX64 = "DIP3-Desktop-delta-v1.5.7-to-v1.5.8-x64.zip";
+            const string deltaX86 = "DIP3-Desktop-delta-v1.5.7-to-v1.5.8-x86.zip";
+            const string fullX64 = "DIP3-Desktop-v1.5.8-x64.zip";
+            const string fullX86 = "DIP3-Desktop-v1.5.8-x86.zip";
+            string Url(string name) => page + "/download/v1.5.8/" + name;
+            var sums = Dip3Grouper.PortableUpdate.ParseChecksums(
+                new string('a', 64) + " 100000 " + deltaX64 + "\n" +
+                new string('b', 64) + " 900000 " + fullX64 + "\n" +
+                new string('c', 64) + " 95000 " + deltaX86 + "\n" +
+                new string('d', 64) + " 850000 " + fullX86 + "\n");
+            var assetsJson = "{\"assets\":[" +
+                "{\"name\":\"" + deltaX64 + "\",\"size\":100000,\"digest\":\"sha256:" + new string('a', 64) + "\",\"browser_download_url\":\"" + Url(deltaX64) + "\"}," +
+                "{\"name\":\"" + fullX64 + "\",\"size\":900000,\"digest\":\"sha256:" + new string('b', 64) + "\",\"browser_download_url\":\"" + Url(fullX64) + "\"}," +
+                "{\"name\":\"" + deltaX86 + "\",\"size\":95000,\"digest\":\"sha256:" + new string('c', 64) + "\",\"browser_download_url\":\"" + Url(deltaX86) + "\"}," +
+                "{\"name\":\"" + fullX86 + "\",\"size\":850000,\"digest\":\"sha256:" + new string('d', 64) + "\",\"browser_download_url\":\"" + Url(fullX86) + "\"}" +
+                "]}";
+            using var doc = System.Text.Json.JsonDocument.Parse(assetsJson);
+            var root = doc.RootElement;
+
+            // GitHub 风格（asset 自带 size/digest）
+            var g64 = Dip3Grouper.PortableUpdate.Select(root, "1.5.7", "1.5.8", "x64", page);
+            var g86 = Dip3Grouper.PortableUpdate.Select(root, "1.5.7", "1.5.8", "x86", page);
+            if (g64 == null || g64.Name != deltaX64 || !g64.Incremental)
+                throw new Exception("x64 未选中自己的增量包：" + g64?.Name);
+            if (g86 == null || g86.Name != deltaX86 || !g86.Incremental)
+                throw new Exception("x86 未选中自己的增量包：" + g86?.Name);
+
+            // Gitee 风格（无 size/digest，查 SHA256SUMS）
+            var a64 = Dip3Grouper.PortableUpdate.SelectAttested(root, "1.5.7", "1.5.8", "x64", page, sums);
+            var a86 = Dip3Grouper.PortableUpdate.SelectAttested(root, "1.5.7", "1.5.8", "x86", page, sums);
+            if (a64 == null || a64.Name != deltaX64 || a64.Size != 100000 || a64.Digest != new string('a', 64))
+                throw new Exception("Gitee x64 资产校验/挑选错误：" + a64?.Name);
+            if (a86 == null || a86.Name != deltaX86 || a86.Size != 95000 || a86.Digest != new string('c', 64))
+                throw new Exception("Gitee x86 资产校验/挑选错误：" + a86?.Name);
+
+            // 架构为空（ARM 等未知进程）不得挑包，避免下载错架构
+            if (Dip3Grouper.PortableUpdate.SelectAttested(root, "1.5.7", "1.5.8", "", page, sums) != null)
+                throw new Exception("未知架构不应选中任何资产");
+            d("x86/x64 各自命中专属增量包 · Gitee SHA256SUMS 校验一致 · 未知架构拒绝挑选");
+        });
+
+        Check("窗口工作区自适应（低分辨率高度适中、不超工作区、大于屏则回收）", d =>
+        {
+            // 主窗声明 1300×870。大屏保持原尺寸；低分辨率/缩放时按 92% 留边收缩且绝不超工作区。
+            var declared = new Size(1300, 870);
+            var big = Dip3GrouperApp.Desktop.WinFit.FitSize(declared, new Size(1920, 1040));
+            if (big.Width != 1300 || big.Height != 870)
+                throw new Exception($"大屏不应缩小窗口，实得 {big}");
+
+            var small = Dip3GrouperApp.Desktop.WinFit.FitSize(declared, new Size(1024, 728));
+            if (small.Width > 1024 || small.Height > 728)
+                throw new Exception($"低分辨率窗口超出工作区：{small}");
+            // 应收缩到工作区 ~92%（约 942×670），四周留白、高度适中且不顶满
+            if (small.Width >= 1024 || small.Height >= 728 || small.Height < 600)
+                throw new Exception($"低分辨率高度不适中（应留边收缩且够用）：{small}");
+
+            var tiny = Dip3GrouperApp.Desktop.WinFit.FitSize(new Size(1220, 820), new Size(800, 560));
+            if (tiny.Width > 800 || tiny.Height > 560 || tiny.Height >= 560 || tiny.Height < 480)
+                throw new Exception($"极小屏窗口适配异常（应收缩留白）：{tiny}");
+
+            // 尺寸小于工作区时不放大
+            var tinyWin = Dip3GrouperApp.Desktop.WinFit.FitSize(new Size(380, 240), new Size(800, 560));
+            if (tinyWin.Width != 380 || tinyWin.Height != 240)
+                throw new Exception($"小弹窗不应被放大：{tinyWin}");
+            d($"1920 保持 1300×870 · 1024×728→{small} · 800×560→{tiny} · 小弹窗原尺寸");
+        });
+
         // ================= 汇总 =================
         log.AppendLine();
         log.AppendLine("=== 汇总 ===");

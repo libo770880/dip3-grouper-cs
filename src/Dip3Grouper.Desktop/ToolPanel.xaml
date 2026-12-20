@@ -51,7 +51,7 @@
 
   <Grid Background="{DynamicResource B.Card}">
 
-    <!-- ①  工具栏首页：三张在用卡片（病理 / 物耗 / 物价 AI）+ 一个预留位 -->
+    <!-- ①  工具栏首页：四张工具卡片（病理 / 物耗 / 物价 AI / 收费合规自查） -->
     <Grid x:Name="HomeView">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
@@ -91,7 +91,7 @@
         <StackPanel>
           <TextBlock Text="工具" Style="{StaticResource Label}" Margin="0,0,0,9" />
 
-          <!-- 2×2：病理 / 物耗 / 物价 AI 三格在用，右下留一格 —— 以后新增工具直接替换它 -->
+          <!-- 2×2：病理 / 物耗 / 物价 AI / 收费合规自查 -->
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
@@ -174,21 +174,34 @@
               </Grid>
             </Button>
 
-            <Grid Grid.Row="1" Grid.Column="1" MinHeight="66" Margin="5,0,0,0">
-              <Rectangle RadiusX="10" RadiusY="10" Fill="Transparent" StrokeThickness="1"
-                         StrokeDashArray="3 3" Stroke="{DynamicResource B.BorderStrong}" />
-              <StackPanel Margin="13,11" VerticalAlignment="Center">
-                <TextBlock Text="预留工具位" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource B.Muted}" />
-                <TextBlock Text="后续工具加在这里" FontSize="10.5" Margin="0,3,0,0"
+            <Button Grid.Row="1" Grid.Column="1" x:Name="BtnCompliance" Style="{StaticResource ToolCard}"
+                    Margin="5,0,0,0" MinHeight="66" Click="OnPickCompliance"
+                    ToolTip="粘贴收费明细，一键核对超标准收费、基本物耗不可另收、应减收与重复收费">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="9"
+                        Background="{DynamicResource B.Ok}" VerticalAlignment="Center">
+                  <TextBlock Text="规" Foreground="{DynamicResource B.White}" FontSize="15" FontWeight="Bold"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="11,0,10,0" VerticalAlignment="Center">
+                  <TextBlock Text="收费合规自查" Style="{StaticResource ToolName}" />
+                  <TextBlock x:Name="TxtComplianceDesc" Style="{StaticResource ToolDesc}"
+                             Text="物价超收 · 基本物耗误收 · 病理阶梯价，一屏体检" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="›" FontSize="19" VerticalAlignment="Center"
                            Foreground="{DynamicResource B.Faint}" />
-              </StackPanel>
-            </Grid>
+              </Grid>
+            </Button>
           </Grid>
 
           <TextBlock Margin="0,16,0,0" FontSize="11" TextWrapping="Wrap" LineHeight="18"
                      Foreground="{DynamicResource B.Faint}"
-                     Text="工具栏只放开单时的速查 / 计价小工具，不占顶部导航；新增工具加进这一栏，不影响已在用的病理开具指引。" />
+                     Text="工具栏只放开单时的速查 / 计价 / 合规自查小工具，不占顶部导航；新增工具加进这一栏，不影响已在用的工具。" />
         </StackPanel>
       </ScrollViewer>
     </Grid>
@@ -206,6 +219,11 @@
     <!-- ④  物价解读 AI（本地检索证据 + 用户自配模型，配置只留本机） -->
     <Grid x:Name="PriceAiView" Visibility="Collapsed">
       <local:PriceAiPanel x:Name="PriceAi" />
+    </Grid>
+
+    <!-- ⑤  收费合规自查（物价超收 / 基本物耗误收 / 应减收 / 病理阶梯价） -->
+    <Grid x:Name="ComplianceView" Visibility="Collapsed">
+      <local:CompliancePanel x:Name="Compliance" />
     </Grid>
   </Grid>
 </UserControl>

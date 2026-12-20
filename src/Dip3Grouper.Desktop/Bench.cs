@@ -208,6 +208,10 @@ internal static class Bench
             // ask 只跑本机检索，不调用模型，截图里能看到气泡与真实证据编号。
             "priceai" => new ToolPanel(App.State).DiagRoot(ToolPanel.ToolPriceAi,
                            seg.Length >= 2 ? seg[1] : null, seg.Length >= 3 ? seg[2] : null),
+            // 工具栏 → 收费合规自查（compliance:list:demo / compliance:path:4:常规:2:350）
+            "compliance" => new ToolPanel(App.State).DiagRoot(ToolPanel.ToolCompliance,
+                           seg.Length >= 2 ? seg[1] : null,
+                           seg.Length >= 3 ? string.Join(':', seg[2..]) : null),
             "admover" => new AdminOverviewView(),
             "admdata" => new AdminDataView(),   // 核对「数据更新」五张卡，含新增的客户端更新卡
             "admmap" => new AdminMappingView(),

@@ -839,8 +839,14 @@ internal static class SelfTest
                 throw new Exception("物价解读 AI 面板没有返回工具栏的入口（OnBack）");
             if (typeof(ToolPanel).GetMethod("OnPickPriceAi", Any) == null)
                 throw new Exception("工具栏首页没有物价解读 AI 的卡片入口");
+            if (ToolPanel.ToolCompliance != "compliance")
+                throw new Exception($"收费合规自查工具 id 变成了「{ToolPanel.ToolCompliance}」");
+            if (typeof(CompliancePanel).GetMethod("OnBack", Any) == null)
+                throw new Exception("收费合规自查面板没有返回工具栏的入口（OnBack）");
+            if (typeof(ToolPanel).GetMethod("OnPickCompliance", Any) == null)
+                throw new Exception("工具栏首页没有收费合规自查的卡片入口");
 
-            d("竖排标签「工具栏」→ 抽屉（ToolPanel）：病理开具指引 + 基本物耗指引 + 物价解读 AI + 1 个预留位");
+            d("竖排标签「工具栏」→ 抽屉（ToolPanel）：病理开具指引 + 基本物耗指引 + 物价解读 AI + 收费合规自查（2×2 四格已排满）");
         });
 
         // 基本物耗：清单 / 边界 / 判定三件事必须自洽 ——
@@ -1078,6 +1084,144 @@ internal static class SelfTest
                                    "判定归属会由清单顺序决定，必须先在源表消歧");
             d($"{items.Count} 条 · 真冲突 0 · 冗余自名别名 {redundant}（无判定影响）· " +
               "明细见 docs/wuhao-alias-audit.md");
+        });
+
+        // 收费合规自查：解析 / 物价超收 / 基本物耗误收 / 应减收 / 加收项 / 重复 / 病理阶梯价
+        Check("收费合规自查（明细解析 / 超收 / 物耗误收 / 加收项 / 重复 / 病理阶梯价）", d =>
+        {
+            var w = App.State.Wuhao;
+            w.EnsureLoaded();
+            var dz = App.State.Dezhou;
+            var zj = App.State.Zhijian;
+            zj.EnsureLoaded();
+
+            // ① 解析：Tab / 逗号 / 空格、表头与注释跳过、单数字按数量、带「元」按金额、编码行
+            var parsed = ComplianceChecker.ParseLines(
+                "项目名称\t数量\t金额\n" +
+                "磁共振（MR）平扫\t1\t500\n" +
+                "一次性输液器,2,6.00\n" +
+                "纱布 3\n" +
+                "留置针\t1\t15元\n" +
+                "# 这一行是注释\n" +
+                "\n" +
+                "012302020010000\t1\t36");
+            if (parsed.Count != 5) throw new Exception($"解析行数 {parsed.Count}，应为 5（表头/注释/空行都要跳过）");
+            if (parsed[0].Name != "磁共振（MR）平扫" || parsed[0].Qty != 1 || parsed[0].Amount != 500)
+                throw new Exception("Tab 分隔行解析不对");
+            if (parsed[1].Name != "一次性输液器" || parsed[1].Qty != 2 || parsed[1].Amount != 6)
+                throw new Exception("逗号分隔行解析不对");
+            if (parsed[2].Name != "纱布" || parsed[2].Qty != 3 || parsed[2].Amount != null)
+                throw new Exception("只写数量时不能当成金额");
+            if (parsed[3].Amount != 15) throw new Exception("带「元」的金额没解析出来");
+            if (parsed[4].Name != "012302020010000" || parsed[4].Amount != 36)
+                throw new Exception("纯编码行解析不对");
+
+            // ② 清单自查（三级）
+            var text = string.Join("\n", new[]
+            {
+                "磁共振（MR）平扫\t1\t500",
+                "注射费（静脉输液）\t1\t12",
+                "一次性输液器\t2\t6",
+                "换药费（小）\t1\t18",
+                "精密输液器\t1\t20",
+                "留置针\t1\t15",
+                "纱布\t1\t5",
+                "门诊诊查费（普通门诊）\t1\t7",
+                "012302020010000\t1\t36",
+                "完全编造项目XYZ\t1\t10",
+            });
+            var rep = ComplianceChecker.Check(text, "3", w, dz);
+            if (rep.Total != 10) throw new Exception($"共 {rep.Total} 条，应为 10");
+            if (rep.Bad != 4 || rep.Deduct != 1 || rep.Check != 1 || rep.Info != 1 || rep.Ok != 3)
+                throw new Exception($"分类计数不对：违规 {rep.Bad} 应减收 {rep.Deduct} 需核对 {rep.Check} 提示 {rep.Info} 通过 {rep.Ok}");
+            if (rep.Overcharge != 58m) throw new Exception($"涉嫌多收 ¥{rep.Overcharge}，应为 ¥58");
+
+            ComplianceRow Row(string name) => rep.Rows.FirstOrDefault(r => r.Name == name)
+                ?? throw new Exception($"结果里找不到「{name}」");
+
+            var mri = Row("磁共振（MR）平扫");
+            if (mri.Tone != ComplianceChecker.ToneBad || mri.Verdict != "超标准收费" || mri.Over != 45 || mri.StdUnit != 455)
+                throw new Exception($"磁共振平扫超收判定不对：{mri.Tone}/{mri.Verdict}/{mri.Over}");
+
+            var inj = Row("注射费（静脉输液）");
+            if (inj.Tone != ComplianceChecker.ToneOk || !inj.Note.Contains("1.5"))
+                throw new Exception("注射费应通过，并提示扣减基本物耗 1.5 元");
+
+            var tube = Row("一次性输液器 / 输液管路");
+            if (tube.Tone != ComplianceChecker.ToneBad || tube.Category != "基本物耗" || tube.Over != 6)
+                throw new Exception($"一次性输液器应判不可另收且涉嫌多收 6 元：{tube.Tone}/{tube.Category}/{tube.Over}");
+
+            var dressing = Row("换药费（小）");
+            if (dressing.Tone != ComplianceChecker.ToneBad || dressing.Over != 2 || !dressing.Note.Contains("2.4"))
+                throw new Exception($"换药费（小）三级 16 元，收 18 应超收 2 元并提示扣减 2.4：{dressing.Tone}/{dressing.Over}");
+
+            var precision = Row("避光输液器 / 精密输液器 / 精密过滤输液器");
+            if (precision.Tone != ComplianceChecker.ToneDeduct || precision.Verdict != "可另收·减收")
+                throw new Exception($"精密输液器应为可另收·减收：{precision.Tone}/{precision.Verdict}");
+
+            var needle = Row("留置针 / 静脉留置针");
+            if (needle.Tone != ComplianceChecker.ToneCheck) throw new Exception($"留置针应需核对：{needle.Tone}");
+
+            var clinic = Row("门诊诊查费（普通门诊）");
+            if (clinic.Tone != ComplianceChecker.ToneOk || clinic.Amount != 7) throw new Exception("门诊诊查费应通过");
+
+            var ultrasound = rep.Rows.FirstOrDefault(r => r.Code == "012302020010000");
+            if (ultrasound == null || ultrasound.Tone != ComplianceChecker.ToneOk || ultrasound.StdUnit != 36)
+                throw new Exception("15 位编码直查应命中 B 型超声检查并按 36 元通过");
+
+            var unknown = Row("完全编造项目XYZ");
+            if (unknown.Tone != ComplianceChecker.ToneInfo || unknown.Verdict != "未识别")
+                throw new Exception("不在目录也不在物耗清单的项应标未识别");
+
+            // ③ 切换医院级别：同一项目二级价不同（换药费（小）二级 15 元）
+            var lv2 = ComplianceChecker.Check("换药费（小）\t1\t16", "2", w, dz);
+            if (lv2.Rows[0].StdUnit != 15 || lv2.Rows[0].Over != 1)
+                throw new Exception($"二级价应为 15、收 16 超收 1，实得 {lv2.Rows[0].StdUnit}/{lv2.Rows[0].Over}");
+
+            // ④ 加收项：缺主项要提示；主项在时按公式价（12 × 20% 四舍五入 = 2 元）通过；收高了算超收
+            var addAlone = ComplianceChecker.Check("注射费（静脉输液）-儿童（加收）\t1\t2", "3", w, dz);
+            var a0 = addAlone.Rows[0];
+            if (a0.StdUnit != 2m || a0.Tone != ComplianceChecker.ToneCheck || a0.Verdict != "加收·缺主项")
+                throw new Exception($"加收项缺主项应提示且算出公式价 2：{a0.StdUnit}/{a0.Tone}/{a0.Verdict}");
+
+            var addWithBase = ComplianceChecker.Check(
+                "注射费（静脉输液）\t1\t12\n注射费（静脉输液）-儿童（加收）\t1\t2", "3", w, dz);
+            if (addWithBase.Rows[1].Tone != ComplianceChecker.ToneOk)
+                throw new Exception($"主项在时儿童加收 2 元应通过：{addWithBase.Rows[1].Tone}/{addWithBase.Rows[1].Title}");
+
+            var addOver = ComplianceChecker.Check(
+                "注射费（静脉输液）\t1\t12\n注射费（静脉输液）-儿童（加收）\t1\t5", "3", w, dz);
+            if (addOver.Rows[1].Tone != ComplianceChecker.ToneBad || addOver.Rows[1].Over != 3m)
+                throw new Exception($"儿童加收收 5 元应超收 3：{addOver.Rows[1].Tone}/{addOver.Rows[1].Over}");
+
+            // ⑤ 重复行：通过项重复 → 疑似重复；违规项重复 → 保留违规并指出与第几行重复
+            var dup = ComplianceChecker.Check(
+                "门诊诊查费（普通门诊）\t1\t7\n门诊诊查费（普通门诊）\t1\t7\n纱布\t1\t5\n纱布\t1\t5", "3", w, dz);
+            if (dup.Rows[1].Tone != ComplianceChecker.ToneCheck || dup.Rows[1].Verdict != "疑似重复")
+                throw new Exception($"重复的通过项应提示疑似重复：{dup.Rows[1].Tone}/{dup.Rows[1].Verdict}");
+            if (dup.Rows[3].Tone != ComplianceChecker.ToneBad || !dup.Rows[3].Note.Contains("第 3 行"))
+                throw new Exception("重复的违规项应保留违规并指出与第 3 行重复");
+
+            // ⑥ 病理阶梯价（与病理开具指引同口径）
+            var p4 = ComplianceChecker.CheckPathology(4, ZhijianStore.ModeNormal, "2", "420", zj);
+            if (p4.Expected != 380m || p4.Diff != 40m || p4.Tone != ComplianceChecker.ToneBad || p4.Lines.Count != 4)
+                throw new Exception($"4 蜡块二级标准应为 380、收 420 多收 40：标准 {p4.Expected} 差 {p4.Diff} {p4.Tone} 明细 {p4.Lines.Count}");
+
+            var pOk = ComplianceChecker.CheckPathology(4, ZhijianStore.ModeNormal, "2", "380", zj);
+            if (pOk.Tone != ComplianceChecker.ToneOk || pOk.Diff != 0) throw new Exception("4 蜡块收 380 应一致");
+
+            var pLow = ComplianceChecker.CheckPathology(4, ZhijianStore.ModeNormal, "2", "350", zj);
+            if (pLow.Tone != ComplianceChecker.ToneInfo || pLow.Diff != -30m) throw new Exception("收 350 应提示低于标准 30 元");
+
+            var p12 = ComplianceChecker.CheckPathology(12, ZhijianStore.ModeNormal, "2", "", zj);
+            if (p12.Expected <= p4.Expected || p12.Lines.Count != 5)
+                throw new Exception($"12 蜡块应比 4 蜡块贵，且含第 11 块起加收行：{p12.Expected}/{p12.Lines.Count}");
+
+            var pTct = ComplianceChecker.CheckPathology(1, ZhijianStore.ModeTct, "2", "", zj);
+            if (pTct.Expected != 201m || pTct.Lines.Any(l => l.Name.Contains("化学染色")))
+                throw new Exception($"TCT 二级应为 201（诊断 99 + 处理 102）且不收染色费：{pTct.Expected}");
+
+            d($"解析 {parsed.Count} 行 · 清单 10 条→违规 {rep.Bad}/应减收 {rep.Deduct}/需核对 {rep.Check}/提示 {rep.Info}/通过 {rep.Ok}，涉嫌多收 ¥{rep.Overcharge} · 病理 4 蜡块二级 ¥{p4.Expected}（收 420 多收 40）");
         });
 
         // 物价解读 AI：配置只留本机 / 检索必须命中真实条文 / 协议与密钥不外泄
@@ -1824,8 +1968,9 @@ internal static class SelfTest
         Ui("后台 · 审计日志", () => new AdminAuditView());
         Ui("后台 · 数据更新", () => new AdminDataView());
         Ui("后台 · 系统设置", () => new AdminSettingsView());
-        Ui("工具栏抽屉（病理 / 物耗 / 物价 AI）", () => new ToolPanel(App.State));
+        Ui("工具栏抽屉（病理 / 物耗 / 物价 AI / 合规自查）", () => new ToolPanel(App.State));
         Ui("物价解读 AI 面板", () => new PriceAiPanel(App.State));
+        Ui("收费合规自查面板", () => new CompliancePanel(App.State));
         Ui("主窗口", () => new MainWindow());
         Ui("后台窗口", () => new AdminWindow());
         Ui("关联详情弹窗", () => new RelatedWindow());

@@ -1,6 +1,8 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using Dip3Grouper;
@@ -175,7 +177,7 @@ public partial class PriceAiPanel : UserControl
             FontSize = 11.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap,
             Text = "① 先从本机立项指南 / 解读辅导 / 地区落地价里检索条文；\n"
                  + "② 只把这些条文连同你的问题发给「你自己配置的模型」；\n"
-                 + "③ 回答里的 [G1] [J1] [P1] 是证据编号，点下方「查看引用」可核对原文；\n"
+                 + "③ 回答里的 [G1] [J1] [P1] 是证据编号，点编号或下方「查看引用」可核对原文；\n"
                  + "④ 本地区未收录落地价时，只解读计价规则，不报具体金额。",
         };
         Bind(body, TextBlock.ForegroundProperty, "B.Muted");
@@ -189,8 +191,8 @@ public partial class PriceAiPanel : UserControl
             AddStatus("已就绪。直接输入项目名称或计价疑问，例如「换药项目的基本物耗能不能另收？」");
     }
 
-    /// <summary>当前流式回答气泡的正文 / caption TextBlock 与已累积文本，供打字机逐段追加。</summary>
-    private TextBlock _streamText;
+    /// <summary>当前流式回答气泡的正文容器 / caption TextBlock 与已累积文本，供打字机逐段追加。</summary>
+    private StackPanel _streamBody;
     private TextBlock _streamCaption;
     private readonly StringBuilder _streamBuffer = new();
 
@@ -242,11 +244,143 @@ public partial class PriceAiPanel : UserControl
         MsgScroll.ScrollToEnd();
     }
 
+    /// <summary>
+    /// 助手回答气泡：正文用 StackPanel 逐块渲染「结论 / 要点 / 正文」，
+    /// 与提问气泡的纯文本样式分开，避免长回答糊成一片。
+    /// </summary>
+    private void AddAnswerBubble(string content, string caption, out StackPanel body, out TextBlock captionOut)
+    {
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(11, 8, 11, 9),
+            Margin = new Thickness(0, 0, 76, 10),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            MaxWidth = 650,
+            BorderThickness = new Thickness(1),
+        };
+        Bind(border, Border.BackgroundProperty, "B.Card");
+        Bind(border, Border.BorderBrushProperty, "B.Border");
+
+        var sp = new StackPanel();
+        TextBlock cap = null;
+        if (!string.IsNullOrEmpty(caption))
+        {
+            cap = new TextBlock
+            {
+                Text = caption, FontSize = 10.5, Margin = new Thickness(0, 0, 0, 5),
+                TextWrapping = TextWrapping.Wrap, MaxWidth = 600,
+            };
+            Bind(cap, TextBlock.ForegroundProperty, "B.Faint");
+            sp.Children.Add(cap);
+        }
+        body = new StackPanel { MaxWidth = 600 };
+        sp.Children.Add(body);
+        border.Child = sp;
+        MsgList.Children.Add(border);
+        captionOut = cap;
+        RenderAnswer(body, content);
+        MsgScroll.ScrollToEnd();
+    }
+
+    /// <summary>把清洗后的回答渲染成可扫读的块；[G]/[J]/[P] 编号做成可点击引用。</summary>
+    private void RenderAnswer(StackPanel host, string raw)
+    {
+        if (host == null) return;
+        host.Children.Clear();
+        var text = PriceAiAnswer.Clean(raw);
+        if (text.Length == 0) return;
+
+        var i = 0;
+        foreach (var block in PriceAiAnswer.ParseBlocks(text))
+        {
+            i++;
+            var isHeading = block.Kind == "heading";
+            var isBullet = block.Kind == "bullet";
+            var row = new Grid { Margin = new Thickness(0, isHeading && i > 1 ? 7 : 0, 0, 2) };
+            if (isBullet) row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(15) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            if (isBullet)
+            {
+                var dot = new TextBlock { Text = "•", FontSize = 12.5, FontWeight = FontWeights.Bold,
+                                          HorizontalAlignment = HorizontalAlignment.Center };
+                Bind(dot, TextBlock.ForegroundProperty, "B.Accent");
+                Grid.SetColumn(dot, 0);
+                row.Children.Add(dot);
+            }
+
+            var label = new TextBlock
+            {
+                Text = isHeading ? block.Text : "",
+                FontSize = isHeading ? 12.5 : 12.5,
+                FontWeight = isHeading ? FontWeights.SemiBold : FontWeights.Normal,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            Bind(label, TextBlock.ForegroundProperty, isHeading ? "B.Accent" : "B.Text");
+            Grid.SetColumn(label, isBullet ? 1 : 0);
+            if (isHeading) Grid.SetColumnSpan(label, 2);
+            row.Children.Add(label);
+
+            if (!isHeading)
+            {
+                var body = new TextBlock
+                {
+                    FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(isBullet ? 0 : 10, 0, 0, 0),
+                };
+                Bind(body, TextBlock.ForegroundProperty, "B.Text");
+                AddRichInlines(body, block.Text);
+                Grid.SetColumn(body, isBullet ? 2 : 1);
+                row.Children.Add(body);
+            }
+            host.Children.Add(row);
+        }
+    }
+
+    /// <summary>引用编号单独着色并可点击，点了直接展开「查看引用」并选中对应条文。</summary>
+    private void AddRichInlines(TextBlock tb, string text)
+    {
+        foreach (var part in Regex.Split(text, @"(\[[GJP]\d+\])"))
+        {
+            if (part.Length == 0) continue;
+            if (Regex.IsMatch(part, @"^\[[GJP]\d+\]$"))
+            {
+                var link = new Hyperlink();
+                link.SetResourceReference(Hyperlink.ForegroundProperty, "B.Accent");
+                link.TextDecorations = null;
+                link.Inlines.Add(new Run(part));
+                link.Click += (_, _) => FocusEvidenceTag(part.Trim('[', ']'));
+                tb.Inlines.Add(link);
+            }
+            else
+            {
+                tb.Inlines.Add(new Run(part));
+            }
+        }
+    }
+
+    /// <summary>点回答里的 [G1]/[P1]：打开引用区并定位到该条证据。</summary>
+    private void FocusEvidenceTag(string tag)
+    {
+        if (string.IsNullOrEmpty(tag)) return;
+        for (var i = 0; i < _evidences.Count; i++)
+        {
+            if (!string.Equals(_evidences[i].Tag, tag, StringComparison.OrdinalIgnoreCase)) continue;
+            ShowEvidence(true);
+            EvidenceList.SelectedIndex = i;
+            EvidenceList.ScrollIntoView(EvidenceList.SelectedItem);
+            return;
+        }
+        AddStatus($"本轮引用里没有 {tag}，可能是上一轮回答留下的编号。");
+    }
+
     /// <summary>移除消息区最后一个气泡（流式回退时撤掉空气泡用）。</summary>
     private void RemoveLastBubble()
     {
         if (MsgList.Children.Count > 0) MsgList.Children.RemoveAt(MsgList.Children.Count - 1);
-        _streamText = null;
+        _streamBody = null;
         _streamCaption = null;
     }
 
@@ -369,10 +503,11 @@ public partial class PriceAiPanel : UserControl
             PriceAiReply reply;
             if (_cfg.Stream)
             {
-                // 打字机：先放一个空助手气泡，边生成边把增量文本刷进它的 TextBlock。
+                // 打字机：先放一个空助手气泡，边生成边把「正式回答」增量渲染成结构化块。
                 SetBusy(true, $"已取到 {ask.Evidences.Count} 条证据 · {_cfg.Model} 正在生成（可随时点「停止」）…");
                 _streamBuffer.Clear();
-                AddBubble("assistant", "", "正在生成…", out _streamText, out _streamCaption);
+                AddAnswerBubble("", "正在生成…", out _streamBody, out _streamCaption);
+                var thinkingHintShown = false;
                 reply = await PriceAiClient.ChatStreamAsync(_cfg, messages, delta =>
                 {
                     _streamBuffer.Append(delta);
@@ -380,11 +515,23 @@ public partial class PriceAiPanel : UserControl
                     // 回调来自后台任务，必须切回 UI 线程更新控件。
                     Dispatcher.Invoke(() =>
                     {
-                        if (_streamText != null) _streamText.Text = snapshot;
+                        RenderAnswer(_streamBody, snapshot);
                         MsgScroll.ScrollToEnd();
                     });
-                }, ct);
+                }, ct, _ =>
+                {
+                    // 思考内容只在 caption 上给个提示，绝不写进正文气泡。
+                    if (thinkingHintShown) return;
+                    thinkingHintShown = true;
+                    Dispatcher.Invoke(() => UpdateLastCaption("正在梳理本机证据（思考内容不展示）…"));
+                });
 
+                if (reply.ThinkingOnly)
+                {
+                    RemoveLastBubble();
+                    AddStatus(reply.Message, error: true);
+                    return;
+                }
                 if (!reply.Ok && _streamBuffer.Length == 0)
                 {
                     // 一点正文都没出：可能模型/服务端不支持流式，回退一次性返回。先撤掉空气泡与提示。
@@ -405,38 +552,39 @@ public partial class PriceAiPanel : UserControl
                 return;
             }
 
-            _lastAnswer = reply.Content;
+            _lastAnswer = PriceAiAnswer.Clean(reply.Content);
             var caption = $"依据 {ask.Evidences.Count} 条本机条文 · {_cfg.Model} · {reply.ElapsedMs} ms"
                       + (string.IsNullOrEmpty(summary) ? "" : " · " + summary);
-            if (_cfg.Stream && _streamText != null)
+            if (_cfg.Stream && _streamBody != null)
             {
                 // 流式气泡已在屏幕上：补齐正文（防漏最后一字）、改 caption，不再重复加气泡。
                 Dispatcher.Invoke(() =>
                 {
-                    _streamText.Text = reply.Content;
+                    RenderAnswer(_streamBody, reply.Content);
                     UpdateLastCaption(caption);
                     MsgScroll.ScrollToEnd();
                 });
             }
             else
             {
-                AddBubble("assistant", reply.Content, caption);
+                AddAnswerBubble(reply.Content, caption, out _, out _);
             }
             AddStatus($"输入 {reply.PromptTokens} / 输出 {reply.CompletionTokens} tokens。结论请以「查看引用」里的原文为准。");
 
             _history.Add(new PriceAiTurn { Role = "user", Content = q });
-            _history.Add(new PriceAiTurn { Role = "assistant", Content = reply.Content });
+            _history.Add(new PriceAiTurn { Role = "assistant", Content = _lastAnswer });
             var keep = Math.Max(0, _cfg.HistoryTurns) * 2;
             if (_history.Count > keep) _history.RemoveRange(0, _history.Count - keep);
         }
         catch (OperationCanceledException)
         {
             // 流式可能已经吐出部分正文：保留它，只把 caption 标成「已停止」，方便用户接着用。
-            if (_streamText != null && _streamBuffer.Length > 0)
+            if (_streamBody != null && _streamBuffer.Length > 0)
             {
-                _lastAnswer = _streamBuffer.ToString().Trim();
+                _lastAnswer = PriceAiAnswer.Clean(_streamBuffer.ToString());
                 Dispatcher.Invoke(() =>
                 {
+                    RenderAnswer(_streamBody, _lastAnswer);
                     UpdateLastCaption($"已停止 · 已生成 {_streamBuffer.Length} 字（内容可能不完整）");
                     MsgScroll.ScrollToEnd();
                 });
@@ -608,7 +756,7 @@ public partial class PriceAiPanel : UserControl
         _lastAsk = null;
         _lastAnswer = "";
         _streamBuffer.Clear();
-        _streamText = null;
+        _streamBody = null;
         _streamCaption = null;
         RefreshEvidence();
         ShowEvidence(false);
@@ -680,17 +828,17 @@ public partial class PriceAiPanel : UserControl
         RefreshEvidence();
         ShowEvidence(false);
         AddBubble("user", $"解读物价项目：{item.Code} {item.Name}", null);
+        // 诊断文本故意保留模型常见的 **加粗标题** 写法，用来核对清洗与标题识别效果。
         var lines = new List<string>
         {
-            $"【诊断模式】已为该条物价装配 {ask.Evidences.Count} 条证据（[P1] 自身 + 指南 {ask.GuideCount} / 解读 {ask.JieduCount} / 落地价 {ask.PriceCount}），未向模型发起网络请求。",
-            "",
-            "本机证据：",
+            $"**总览**：诊断模式已为该条物价装配 {ask.Evidences.Count} 条证据（[P1] 自身 + 指南 {ask.GuideCount} / 解读 {ask.JieduCount} / 落地价 {ask.PriceCount}），未向模型发起网络请求。",
+            "**① 命中的本机证据**",
         };
         foreach (var e in ask.Evidences.Take(8))
-            lines.Add($"  [{e.Tag}] {e.Source} · {e.Title}");
-        lines.Add("");
-        lines.Add("点「查看引用」可逐条核对条文原文；配置模型后此处显示逐项解读。");
-        AddBubble("assistant", string.Join("\n", lines), ask.Status);
+            lines.Add($"- [{e.Tag}] {e.Source} · {e.Title}");
+        lines.Add("**② 需要注意**");
+        lines.Add("点「查看引用」可逐条核对条文原文；配置模型后这里显示逐项解读，引用编号可直接点击定位。");
+        AddAnswerBubble(string.Join("\n", lines), ask.Status, out _, out _);
         EdtQuestion.Text = "";
     }
 }

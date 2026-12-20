@@ -81,7 +81,7 @@ public static class PriceAiSettingsStore
     public static readonly IReadOnlyList<PriceAiProvider> Providers = new[]
     {
         new PriceAiProvider { Id = "deepseek", Name = "DeepSeek", BaseUrl = "https://api.deepseek.com/v1",
-            Model = "deepseek-flash", Hint = "密钥在 platform.deepseek.com 申请。旧名 deepseek-chat 已停用，以控制台模型名为准。" },
+            Model = "deepseek-flash", Hint = "密钥在 platform.deepseek.com 申请。本程序会自动关闭 DeepSeek 思考模式，只显示正式回答；模型名以控制台为准。" },
         new PriceAiProvider { Id = "dashscope", Name = "阿里云百炼（通义千问）", BaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
             Model = "qwen-plus", Hint = "必须带 /compatible-mode/v1；模型名按百炼控制台填写。" },
         new PriceAiProvider { Id = "hunyuan", Name = "腾讯混元", BaseUrl = "https://api.hunyuan.cloud.tencent.com/v1",

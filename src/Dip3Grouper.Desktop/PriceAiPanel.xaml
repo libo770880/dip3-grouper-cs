@@ -332,7 +332,7 @@
                   BorderBrush="{DynamicResource B.InfoBorder}" BorderThickness="1" CornerRadius="6">
             <TextBlock FontSize="10.5" TextWrapping="Wrap" LineHeight="16"
                        Foreground="{DynamicResource B.InfoText}"
-                       Text="本模块只把「你输入的问题 + 本机检索出的政策条文」发给你自己配置的模型，不上传病历、不上传业务数据。回答里的 [G]/[J]/[P] 编号可在「查看引用」里逐条核对原文。" />
+                       Text="本模块只把「你输入的问题 + 本机检索出的政策条文」发给你自己配置的模型，不上传病历、不上传业务数据。DeepSeek 会自动关闭思考模式，只显示正式回答；回答里的 [G]/[J]/[P] 编号可点击定位到「查看引用」原文。" />
           </Border>
         </StackPanel>
       </ScrollViewer>

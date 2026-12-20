@@ -4003,6 +4003,44 @@ A09.9 → 病种库 4、纱布 → 不可另收；主窗浮层渲染 + 跳转物
 `[P1]` 自身证据含编码/名称/三级价、证据编号唯一、提示词不缺约束且不泄露密钥、非德州不注入价格）；
 **138/138 PASS**。离屏截图核对详情卡「AI 解读」按钮与解读弹窗。
 
+### 9.61 AI 解读回答排版修复（2026-12-20，v1.5.15）
+
+**问题**：DeepSeek `deepseek-flash` 自 V4 起默认开启思考模式；旧版流式解析把没有 `content` 的
+`reasoning_content` 增量直接当正文追加，回答气泡里出现
+`The user wants a structured interpretation. Let me pull facts carefully.` 与 `Evidence:` 证据复述，
+格式混乱、不直观。
+
+**修复**
+- `PriceAiClient.BuildRequestBody`：识别 DeepSeek（provider / 模型名 / baseUrl），请求体显式带
+  `thinking: {"type":"disabled"}`，从源头关闭思考模式。`PriceAiSettings` 预设提示同步更新。
+- `PriceAiClient.StreamChunk`：`Delta`（正式回答）与 `Reasoning`（思维链）分开；
+  流式只把 `content` 回调给界面，思考内容只走独立回调改 caption（「正在梳理本机证据（思考内容不展示）…」）。
+- `ParseResponse` / `ChatStreamAsync`：只有思维链、没有正式回答时返回可操作提示，**不再把思考过程展示成结论**；
+  `content` 与 `reasoning_content` 同时存在时只取 `content`。
+- 新增 `PriceAiAnswer.Clean` + `ParseBlocks`：即使兼容服务把英文思考 / `<think>` / `Evidence:` 清单塞进
+  `content`，也会保守剥掉，只留下中文结论；回答按「结论 / 依据 / 需要注意 / ① / 要点」分块渲染，
+  `[G#]/[J#]/[P#]` 编号高亮且**可点击直接定位**到「查看引用」对应条文。
+- `PriceAiKnowledge` 两套 SystemPrompt 都加硬约束：只输出最终中文回答，禁止英文思考与证据复述。
+
+**验证**：自检新增 #28「回答排版（思考过程过滤 / 结构化分段 / 引用编号保留）」，
+并改 #26/#27 断言「思考内容不进正文」；**139/139 PASS**。
+实机 API 对照：同一密钥同一问题，`thinking:disabled` 时 `reasoning_content` 为空、返回中文结论；
+显式开启思考时思维链出现在 `reasoning_content`（证实旧版是字段回落/混流导致）。
+离屏截图 `--shot-priceai 013317000010000` 核对新版气泡：标题分层、要点缩进、引用蓝色可点。
+
+### 9.62 回答气泡去除 Markdown 星号（2026-12-20，v1.5.16）
+
+**问题**：关闭思考模式后正式回答不再混入思维链，但模型仍按 Markdown 习惯输出
+`**总览**` / `**① 项目性质与对应立项指南条目**`；气泡是纯文本渲染，星号原样显示，标题也没有被识别成标题块，视觉上仍然杂乱。
+
+**修复**（`PriceAiAnswer`）：
+- `Clean` 先剥掉 `**加粗**` / `__加粗__` 与行首 `#{1,6}` 标题井号，再进入思考过滤；保留 `[G]/[J]/[P]` 引用编号原样。
+- `ParseBlocks` 识别 Markdown `#` 标题；`① …` 整行合并为**一个标题块**（不再把序号和标题拆成两行）。
+- 界面端标题继续用主题强调色 + 半粗体 + 上间距渲染，要点缩进、引用蓝色可点击。
+
+**验证**：自检 #28 增加「Markdown 星号/井号不泄漏、`**总览**` / `**① …**` / `## 需要注意` 都识别为标题块」断言，**139/139 PASS**；
+离屏诊断文本改为故意带 `**…**` 写法，截图核对气泡中已无星号、层级清晰。
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、

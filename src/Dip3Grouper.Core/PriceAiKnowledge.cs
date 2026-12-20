@@ -419,7 +419,8 @@ public static class PriceAiKnowledge
         sb.AppendLine("4. 证据之间口径不一致时，按 [G] 立项指南 > [J] 解读辅导 > [P] 地区落地价 说明差异，不要自行裁决，也不要把不同层级混成一句结论。");
         sb.AppendLine("5. 证据不足以回答时，直接回答「本机资料库未检索到相关条文」，并建议改用完整项目名到「立项指南」页核对；严禁生成看似合理的规定。");
         sb.AppendLine("6. 简体中文作答：先给结论，再列依据（带编号），最后写「需注意」；不复述问题、不写客套话、不输出 Markdown 表格。");
-        sb.AppendLine("7. 本模块只做政策条文解读，不替代医院最终收费决策与医保结算结果。");
+        sb.AppendLine("7. 直接输出最终回答：严禁输出英文思考、思维链、自我说明、「Evidence:」或把证据原文重新列一遍；只写用户能直接看的中文结论。");
+        sb.AppendLine("8. 本模块只做政策条文解读，不替代医院最终收费决策与医保结算结果。");
         sb.AppendLine();
         if (fuzzyOnly)
         {
@@ -570,7 +571,8 @@ public static class PriceAiKnowledge
                 $"② 价格由什么组成、医保支付与自付比例、扣减基本物耗/加收项的注意事项；\n" +
                 $"③ 解读辅导（[J]）与本地落地价（[P]）里有什么补充说明；\n" +
                 $"④ 临床与收费时最容易搞错的 1~2 个点。\n" +
-                $"只引用证据编号（[G]/[J]/[P]），证据里没有的金额不得编造。",
+                $"只引用证据编号（[G]/[J]/[P]），证据里没有的金额不得编造；" +
+                $"直接给最终中文回答，不要输出思考过程或英文自我说明。",
         };
         self.Status = all.Count == 0
             ? $"未检索到相关条文 · 地区 {region}"
@@ -623,8 +625,9 @@ public static class PriceAiKnowledge
         sb.AppendLine("不得引用证据之外的政策、文号、比例或金额；证据不足就明确说「本机检索未找到对应条文」。");
         sb.AppendLine($"地区口径：{region}。");
         if (!hasLocal) sb.AppendLine("本地落地价表未收录本地区，禁止报出任何金额。");
-        sb.AppendLine("回答要求：条目式、简洁、可操作；每个结论后用 [G#]/[J#]/[P#] 标注引用编号；");
+        sb.AppendLine("回答要求：简体中文、条目式、简洁、可操作；每个结论后用 [G#]/[J#]/[P#] 标注引用编号；");
         sb.AppendLine("先给一句总览，再分点解读，最后给「收费与临床注意事项」。");
+        sb.AppendLine("严禁输出英文思考、思维链、自我说明、「Evidence:」或把证据原文重新列一遍；只输出最终回答。");
         if (evidences.Count > 0)
         {
             sb.AppendLine();

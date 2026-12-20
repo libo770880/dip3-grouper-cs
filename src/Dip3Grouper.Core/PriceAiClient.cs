@@ -17,6 +17,8 @@ public sealed class PriceAiReply
     public bool Ok { get; set; }
     public string Content { get; set; } = "";
     public string Message { get; set; } = "";
+    /// <summary>模型只给了思考过程、没有正式回答：不展示思维链，只给出可操作的提示。</summary>
+    public bool ThinkingOnly { get; set; }
     public string Model { get; set; } = "";
     public int PromptTokens { get; set; }
     public int CompletionTokens { get; set; }
@@ -34,6 +36,18 @@ public sealed class PriceAiReply
 /// </summary>
 public static class PriceAiClient
 {
+    /// <summary>
+    /// DeepSeek V4 的思考模式默认开启，思维链会先于正式回答输出。
+    /// 本模块要的是「结论 + 引用编号」，不需要思维链，也不希望它混进回答气泡；
+    /// 因此只要是 DeepSeek 就显式关掉思考模式（官方 OpenAI 兼容参数）。
+    /// </summary>
+    private static bool IsDeepSeek(PriceAiSettings cfg)
+    {
+        if (string.Equals(cfg.Provider, "deepseek", StringComparison.OrdinalIgnoreCase)) return true;
+        if ((cfg.Model ?? "").StartsWith("deepseek-", StringComparison.OrdinalIgnoreCase)) return true;
+        return (cfg.BaseUrl ?? "").Contains("deepseek", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>请求体构造（纯函数，自检可直接断言字段）。密钥不在这里。</summary>
     public static string BuildRequestBody(PriceAiSettings cfg, List<PriceAiMessage> messages, int? maxTokens = null,
                                           bool stream = false)
@@ -49,6 +63,8 @@ public static class PriceAiClient
             ["max_tokens"] = maxTokens ?? cfg.MaxTokens,
             ["stream"] = stream,
         };
+        if (IsDeepSeek(cfg))
+            payload["thinking"] = new Dictionary<string, object> { ["type"] = "disabled" };
         return JsonSerializer.Serialize(payload, Js.Http);
     }
 
@@ -56,7 +72,10 @@ public static class PriceAiClient
     public sealed class StreamChunk
     {
         public bool Done { get; set; }
+        /// <summary>正式回答增量（content）。思考内容不会进这里。</summary>
         public string Delta { get; set; } = "";
+        /// <summary>思维链增量（reasoning_content）。只用于进度提示，不展示正文。</summary>
+        public string Reasoning { get; set; } = "";
         public string Model { get; set; } = "";
         public bool HasUsage { get; set; }
         public int PromptTokens { get; set; }
@@ -65,7 +84,8 @@ public static class PriceAiClient
 
     /// <summary>
     /// 解析 SSE 的一行 <c>data: {...}</c>（纯函数，自检可直接喂各种畸形行）。
-    /// 兼容思考型模型的 <c>reasoning_content</c>：正文为空时回落到它。
+    /// <c>content</c> 与 <c>reasoning_content</c> 分开返回：思考内容只进 <see cref="StreamChunk.Reasoning"/>，
+    /// 绝不当作回答增量回调给界面。
     /// </summary>
     public static StreamChunk ParseStreamLine(string line, PriceAiSettings cfg = null)
     {
@@ -92,11 +112,10 @@ public static class PriceAiClient
                 var first = ch[0];
                 if (first.TryGetProperty("delta", out var d) && d.ValueKind == JsonValueKind.Object)
                 {
-                    var text = "";
-                    if (d.TryGetProperty("content", out var cc) && cc.ValueKind == JsonValueKind.String) text = cc.GetString() ?? "";
-                    if (text.Length == 0 && d.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
-                        text = rc.GetString() ?? "";
-                    c.Delta = text;
+                    if (d.TryGetProperty("content", out var cc) && cc.ValueKind == JsonValueKind.String)
+                        c.Delta = cc.GetString() ?? "";
+                    if (d.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
+                        c.Reasoning = rc.GetString() ?? "";
                 }
             }
         }
@@ -114,7 +133,8 @@ public static class PriceAiClient
     }
 
     /// <summary>
-    /// 解析响应（纯函数）。兼容 <c>content</c> 为 null 但带 <c>reasoning_content</c> 的思考型模型。
+    /// 解析响应（纯函数）。<c>content</c> 与 <c>reasoning_content</c> 分开处理：
+    /// 只有思维链、没有正式回答时返回失败提示，绝不把思考过程当成结论展示。
     /// 非 2xx 时按状态码给出可操作的中文提示。
     /// </summary>
     public static PriceAiReply ParseResponse(string json, int statusCode, PriceAiSettings cfg = null)
@@ -152,23 +172,27 @@ public static class PriceAiClient
             }
 
             var content = "";
+            var reasoning = "";
             if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
                 && choices.GetArrayLength() > 0)
             {
                 var msg = choices[0].GetProperty("message");
                 if (msg.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
                     content = c.GetString() ?? "";
-                if (content.Length == 0 && msg.TryGetProperty("reasoning_content", out var rc)
-                    && rc.ValueKind == JsonValueKind.String) content = rc.GetString() ?? "";
+                if (msg.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
+                    reasoning = rc.GetString() ?? "";
             }
 
-            if (content.Length == 0)
+            if (content.Trim().Length == 0)
             {
-                reply.Message = "模型返回了空内容（可能是模型名不对、内容被过滤或上下文超限）。";
+                reply.ThinkingOnly = reasoning.Trim().Length > 0;
+                reply.Message = reply.ThinkingOnly
+                    ? "模型只返回了思考过程，没有给出正式回答。已自动关闭 DeepSeek 思考模式；若仍出现，请点「测试连接」核对模型名，或换一个非推理模型重试。"
+                    : "模型返回了空内容（可能是模型名不对、内容被过滤或上下文超限）。";
                 return reply;
             }
             reply.Ok = true;
-            reply.Content = content.Trim();
+            reply.Content = PriceAiAnswer.Clean(content);
             return reply;
         }
         catch (Exception e)
@@ -262,7 +286,7 @@ public static class PriceAiClient
     /// 与非流式 ChatAsync 的返回结构一致，便于上层统一处理。任何失败都不抛异常、不带密钥。
     /// </summary>
     public static async Task<PriceAiReply> ChatStreamAsync(PriceAiSettings cfg, List<PriceAiMessage> messages,
-        Action<string> onDelta, CancellationToken ct = default)
+        Action<string> onDelta, CancellationToken ct = default, Action<string> onThinking = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -288,6 +312,7 @@ public static class PriceAiClient
             }
 
             var sb = new StringBuilder();
+            var thinking = new StringBuilder();
             var model = "";
             var promptTokens = 0; var completionTokens = 0;
             using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -304,6 +329,11 @@ public static class PriceAiClient
                     if (chunk.PromptTokens > 0) promptTokens = chunk.PromptTokens;
                     if (chunk.CompletionTokens > 0) completionTokens = chunk.CompletionTokens;
                 }
+                if (chunk.Reasoning.Length > 0)
+                {
+                    thinking.Append(chunk.Reasoning);
+                    onThinking?.Invoke(chunk.Reasoning);
+                }
                 if (chunk.Delta.Length > 0)
                 {
                     sb.Append(chunk.Delta);
@@ -311,12 +341,16 @@ public static class PriceAiClient
                 }
             }
 
-            var content = sb.ToString().Trim();
+            var content = PriceAiAnswer.Clean(sb.ToString());
             if (content.Length == 0)
             {
+                var thinkingOnly = thinking.Length > 0;
                 return new PriceAiReply
                 {
-                    Message = "模型返回了空内容（可能是模型名不对、不支持流式或内容被过滤）。",
+                    ThinkingOnly = thinkingOnly,
+                    Message = thinkingOnly
+                        ? "模型只返回了思考过程，没有给出正式回答。已自动关闭 DeepSeek 思考模式；若仍出现，请点「测试连接」核对模型名，或换一个非推理模型重试。"
+                        : "模型返回了空内容（可能是模型名不对、不支持流式或内容被过滤）。",
                     ElapsedMs = sw.ElapsedMilliseconds,
                 };
             }

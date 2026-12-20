@@ -1692,6 +1692,19 @@ internal static class SelfTest
                 if (r.GetProperty("messages").GetArrayLength() != 2) throw new Exception("messages 条数错");
             }
             if (body.Contains(cfg.ApiKey)) throw new Exception("请求体里带了密钥（密钥只能在 HTTP 头）");
+            if (body.Contains("thinking")) throw new Exception("非 DeepSeek 不该塞 thinking 参数");
+
+            // DeepSeek 默认思考模式必须显式关闭，否则 reasoning_content 会混进回答。
+            var dcfg = cfg.Clone(); dcfg.Provider = "deepseek"; dcfg.Model = "deepseek-flash";
+            var dbody = PriceAiClient.BuildRequestBody(dcfg, new List<PriceAiMessage>
+            {
+                new() { Role = "user", Content = "计价单位？" },
+            });
+            using (var dd = System.Text.Json.JsonDocument.Parse(dbody))
+            {
+                var th = dd.RootElement.GetProperty("thinking");
+                if (th.GetProperty("type").GetString() != "disabled") throw new Exception("DeepSeek 未关闭思考模式");
+            }
 
             if (!PriceAiClient.ParseResponse("{\"error\":{\"message\":\"bad key\"}}", 401, cfg).Message.Contains("API Key"))
                 throw new Exception("401 没有给到密钥排查方向");
@@ -1701,8 +1714,12 @@ internal static class SelfTest
                 throw new Exception("429 没有给到限流说明");
             var think = PriceAiClient.ParseResponse(
                 "{\"model\":\"m\",\"choices\":[{\"message\":{\"content\":null,\"reasoning_content\":\"思考后结论\"}}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":9}}", 200, cfg);
-            if (!think.Ok || think.Content != "思考后结论" || think.PromptTokens != 7)
-                throw new Exception("思考型模型 / usage 解析失败");
+            if (think.Ok || !think.ThinkingOnly || !think.Message.Contains("思考过程") || think.PromptTokens != 7)
+                throw new Exception("仅有思考内容时必须拒绝展示，并保留 usage");
+            var mixed = PriceAiClient.ParseResponse(
+                "{\"choices\":[{\"message\":{\"content\":\"正式结论 [G1]\",\"reasoning_content\":\"内部思考\"}}]}", 200, cfg);
+            if (!mixed.Ok || mixed.Content != "正式结论 [G1]" || mixed.Content.Contains("内部思考"))
+                throw new Exception("content 与 reasoning 混用时只能取 content");
             if (PriceAiClient.ParseResponse("{\"choices\":[{\"message\":{\"content\":\"\"}}]}", 200, cfg).Ok)
                 throw new Exception("空回答被当成成功");
             var leaked = PriceAiClient.ParseResponse("{\"error\":{\"message\":\"" + cfg.ApiKey + "\"}}", 500, cfg);
@@ -1762,7 +1779,7 @@ internal static class SelfTest
             if (!reply.Ok || !reply.Content.Contains("[G1]") || reply.PromptTokens != 120)
                 throw new Exception("端到端回包解析失败：" + reply.Message);
             if (bad.Ok || !bad.Message.Contains("限流")) throw new Exception("429 没有翻译成人话：" + bad.Message);
-            d("请求体字段 / 401·404·429 / 思考型模型 / 空回答 / 密钥脱敏 + 本地假服务路径·鉴权·回包全通过");
+            d("请求体字段 / DeepSeek 关思考 / 401·404·429 / 思考内容不展示 / 空回答 / 密钥脱敏 + 本地假服务路径·鉴权·回包全通过");
         });
 
         Check("物价解读 AI·流式打字机（SSE 解析 / 增量回调 / 汇总一致 / 别名检索）", d =>
@@ -1788,7 +1805,7 @@ internal static class SelfTest
             var cjunk = PriceAiClient.ParseStreamLine(": keep-alive", cfg);
             if (c1.Delta != "依据 " || c2.Delta != "[G1]") throw new Exception("SSE 正文增量解析错");
             if (!c3.HasUsage || c3.PromptTokens != 11 || c3.CompletionTokens != 5) throw new Exception("SSE 末尾 usage 解析错");
-            if (c4.Delta != "思考") throw new Exception("流式思考型模型 reasoning_content 回落失败");
+            if (c4.Delta.Length != 0 || c4.Reasoning != "思考") throw new Exception("流式思考内容必须单独存放，不能混进正文增量");
             if (!cd.Done || cjunk.Done || cjunk.Delta.Length != 0) throw new Exception("[DONE] / 注释行解析错");
 
             // 3) 别名检索：口语说法必须桥接到指南规范名（核磁→磁共振 / 剖腹产→剖宫产 / 彩超→彩色多普勒 / 拍片→X线 / 刮宫→清宫）
@@ -1829,6 +1846,7 @@ internal static class SelfTest
                 seenAuth = ctx.Request.Headers["Authorization"] ?? "";
                 var lines = new[]
                 {
+                    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"不要显示我\"}}]}",
                     "data: {\"model\":\"fake-model\",\"choices\":[{\"delta\":{\"content\":\"依据 \"}}]}",
                     "data: {\"choices\":[{\"delta\":{\"content\":\"[G1] 计价单位为次。\"}}]}",
                     "data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":8}}",
@@ -1845,9 +1863,10 @@ internal static class SelfTest
             var localCfg = cfg.Clone();
             localCfg.BaseUrl = $"http://127.0.0.1:{port}/v1";
             var deltas = new List<string>();
+            var thinkings = new List<string>();
             var reply = PriceAiClient.ChatStreamAsync(localCfg,
                 new List<PriceAiMessage> { new() { Role = "user", Content = "计价单位？" } },
-                s => deltas.Add(s)).GetAwaiter().GetResult();
+                s => deltas.Add(s), default, s => thinkings.Add(s)).GetAwaiter().GetResult();
             serve.GetAwaiter().GetResult();
             listener.Stop();
 
@@ -1856,9 +1875,57 @@ internal static class SelfTest
             if (!seenBody.Contains("\"stream\":true")) throw new Exception("服务端没收到 stream:true");
             if (deltas.Count < 2) throw new Exception("增量回调次数不足：" + deltas.Count);
             if (string.Concat(deltas) != "依据 [G1] 计价单位为次。") throw new Exception("增量拼接不对：" + string.Concat(deltas));
+            if (thinkings.Count != 1 || thinkings[0] != "不要显示我") throw new Exception("思考增量没走独立回调");
             if (!reply.Ok || reply.Content != "依据 [G1] 计价单位为次。" || reply.PromptTokens != 15)
                 throw new Exception("流式最终汇总不一致：" + reply.Message);
-            d("SSE 正文/思考型/usage/[DONE] 解析 + 5 组口语别名命中规范项目 + 本地假流逐块回调与汇总一致");
+            d("SSE 正文/思考分离/usage/[DONE] 解析 + 5 组口语别名命中规范项目 + 本地假流逐块回调与汇总一致");
+        });
+
+        Check("物价解读 AI·回答排版（思考过程过滤 / 结构化分段 / 引用编号保留）", d =>
+        {
+            // 1) 复现截图里的泄漏形态：英文思考 + Evidence 复述 + 中文结论。
+            var leaked =
+                "The user wants a structured interpretation. Let me pull facts carefully.\n\n" +
+                "Evidence:\n" +
+                "- P1/P2: 0133170000101000 心脏移植术, 器官移植类, 计价单位 次, 主项\n" +
+                "- 服务产出: 异体同种心脏移植，实现受者原位心脏切除和供体心脏植入\n" +
+                "- G1: 加收项 01儿童手术; 扩展项 01异种器官、02异位移植\n" +
+                "注意：G1 扩展项含「02异位移植」，但本地落地价证据里没有列出，不据此报价。";
+            var clean = PriceAiAnswer.Clean(leaked);
+            if (clean.Contains("The user wants") || clean.Contains("Evidence:") || clean.Contains("- P1/P2"))
+                throw new Exception("英文思考 / Evidence 证据复述没被过滤：" + clean);
+            if (!clean.Contains("注意：G1") || !clean.Contains("不据此报价"))
+                throw new Exception("正式结论被误删：" + clean);
+
+            // 2) <think> 标签与中文正式回答不能被误伤。
+            var tagged = PriceAiAnswer.Clean("<think>内部推理</think>\n结论：计价单位为次。 [G1]\n依据：本机指南 [G1]");
+            if (tagged.Contains("内部推理") || !tagged.Contains("依据：本机指南"))
+                throw new Exception("think 标签/中文依据处理错：" + tagged);
+
+            // 3) 切成标题 / 要点 / 正文，引用编号要原样留在文本里供界面高亮。
+            var blocks = PriceAiAnswer.ParseBlocks(
+                "结论：该项目按次计价 [G1]\n① 编码与名称\n- 三级价 19000 元 [P1]\n需要注意：扩展项不等于可收费");
+            if (blocks.Count(b => b.Kind == "heading") < 2 || !blocks.Any(b => b.Kind == "bullet"))
+                throw new Exception("分段结果缺标题或要点");
+            if (!string.Join("|", blocks.Select(b => b.Text)).Contains("[P1]"))
+                throw new Exception("引用编号在排版时被丢掉");
+
+            // 4) 截图里的 **总览** / **① 标题** 必须剥掉星号并识别为标题，不能当正文显示。
+            var md = PriceAiAnswer.Clean(
+                "**总览**：这是德州市落地的扩展项 [P1][P2]。\n" +
+                "**① 项目性质与对应立项指南条目**\n" +
+                "- 项目编码 013317000010200 [P1]\n" +
+                "## 需要注意\n" +
+                "扩展项不能与主项目重复计费。");
+            if (md.Contains("**") || md.Contains("##") || md.Contains("__"))
+                throw new Exception("Markdown 强调/标题标记泄漏到回答： " + md);
+            var mdBlocks = PriceAiAnswer.ParseBlocks(md);
+            if (!mdBlocks.Any(b => b.Kind == "heading" && b.Text == "总览")
+                || !mdBlocks.Any(b => b.Kind == "heading" && b.Text.StartsWith("① 项目性质"))
+                || !mdBlocks.Any(b => b.Kind == "heading" && b.Text == "需要注意")
+                || !mdBlocks.Any(b => b.Kind == "bullet" && b.Text.Contains("[P1]")))
+                throw new Exception("Markdown 标题未识别为标题块：" + string.Join("|", mdBlocks.Select(b => b.Kind + ":" + b.Text)));
+            d("英文思考 / Evidence 复述 / think 标签均不展示，Markdown 星号与 # 标题已转成真正的标题块，中文结论与 [G]/[P] 编号保留");
         });
 
         Check("物价解读 AI·追问消解（指代词识别 / 承接上文项目 / 不污染普通提问）", d =>

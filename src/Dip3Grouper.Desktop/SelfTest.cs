@@ -1350,6 +1350,15 @@ internal static class SelfTest
             try
             {
                 if (win.QuickPanelRoot == null) throw new Exception("主窗口没有速查浮层");
+                // 标题栏常驻入口：BtnQuick 必须在标题栏右侧按钮区，且点击能打开浮层
+                var quickBtn = (Button)win.FindName("BtnQuick");
+                if (quickBtn == null) throw new Exception("标题栏没有全局速查按钮");
+                if (quickBtn.IsDescendantOf(win.MorePanel))
+                    throw new Exception("速查按钮不该塞在「更多」下拉里（应常驻标题栏）");
+                win.ClickQuickButtonForTest();
+                if (!win.QuickOpen) throw new Exception("点标题栏速查按钮没打开浮层");
+                win.CloseQuickForTest();
+                if (win.QuickOpen) throw new Exception("再点一次没关掉浮层");
                 win.PickQuickForTest("心脏移植");
                 if (!win.QuickOpen) throw new Exception("PickQuickForTest 后浮层未打开");
                 if (win.QuickHits.Count == 0) throw new Exception("浮层里没有速查结果");

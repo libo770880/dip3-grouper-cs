@@ -119,16 +119,20 @@ public partial class MainWindow : Window
         if (ActualWidth <= 0) return;   // 离屏构造 / 未显示时不判断
         // 缩放后 ScaleRoot 的逻辑宽 = 窗口实际宽 ÷ 倍数（LayoutTransform 不改变 ActualWidth）
         var logical = ActualWidth / (UiScale.Current > 0 ? UiScale.Current : 1.0);
-        int mode = logical < 900 ? 2 : logical < 1180 ? 1 : 0;
+        // 标题栏多了一个速查入口（~180px）：把紧凑档的阈值上移，1300 时也收起文字提示、只留图标+键帽，
+        // 保证 6 个页签与右侧操作区互不挤压。
+        int mode = logical < 1000 ? 2 : logical < 1340 ? 1 : 0;
         if (mode == _navCompact) return;
         _navCompact = mode;
 
-        // 档 1：副标题收起、页签边距 18→6；档 2：只留 logo、页签再缩字号
+        // 档 1：副标题收起、页签边距 15→8、速查按钮收起文字只留图标+Ctrl K；档 2：只留 logo、页签再缩字号
         TxtSubtitle.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
         TxtAppName.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
+        if (TxtQuickHintBar != null)
+            TxtQuickHintBar.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        double pad = mode == 0 ? 15 : mode == 1 ? 6 : 5;
-        double size = mode == 2 ? 11.5 : 14;
+        double pad = mode == 0 ? 15 : mode == 1 ? 8 : 5;
+        double size = mode == 2 ? 11.5 : mode == 1 ? 13.5 : 14;
         foreach (var rb in new[] { NavSingle, NavBatch, NavLib, NavLx, NavDz, NavGf })
         {
             rb.Padding = new Thickness(pad, 0, pad, 0);
@@ -1382,6 +1386,15 @@ public partial class MainWindow : Window
         RenderQuick("");
     }
 
+    /// <summary>自检用：点标题栏速查按钮与 Ctrl+K 走同一条路（按钮点击 → 打开 / 关闭浮层）</summary>
+    internal void ClickQuickButtonForTest()
+    {
+        OnOpenQuickClick(BtnQuick, new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    /// <summary>自检用：直接关闭浮层</summary>
+    internal void CloseQuickForTest() => CloseQuick();
+
     private void CloseQuick()
     {
         QuickLayer.Visibility = Visibility.Collapsed;
@@ -1394,6 +1407,13 @@ public partial class MainWindow : Window
     {
         // 只有点到遮罩空白（不是卡片内部）才关闭
         if (ReferenceEquals(e.OriginalSource, QuickLayer)) CloseQuick();
+    }
+
+    /// <summary>标题栏「全局速查」按钮：点开与 Ctrl+K 同一条路径</summary>
+    private void OnOpenQuickClick(object sender, RoutedEventArgs e)
+    {
+        if (QuickLayer.Visibility == Visibility.Visible) { CloseQuick(); return; }
+        OpenQuick();
     }
 
     private void OnQuickText(object sender, TextChangedEventArgs e)

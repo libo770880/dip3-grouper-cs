@@ -75,14 +75,33 @@
                        Content="项目技术规范" Checked="OnNavChecked" />
         </StackPanel>
 
-        <!-- 右侧操作区 -->
+        <!-- 右侧操作区：速查入口与「更多」放在最右（窗口按钮左侧），符合习惯的右对齐位置 -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
                     Margin="0,0,8,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+          <!-- 全局速查（Ctrl+K）：标题栏直接放一个常驻入口，用户不必先知道快捷键。
+               左侧放大镜 + 「搜病种 / 项目 / 耗材…」占位 + 右侧 Ctrl+K 键帽。 -->
+          <Button x:Name="BtnQuick" Style="{StaticResource Title.Ghost}"
+                  Height="30" MinHeight="30" Margin="0,0,6,0" Click="OnOpenQuickClick"
+                  ToolTip="全局速查（Ctrl+K）：一次搜病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12.5"
+                         VerticalAlignment="Center" Opacity="0.92" />
+              <TextBlock x:Name="TxtQuickHintBar" Text="搜病种 / 项目 / 耗材…" FontSize="12" Margin="6,0,0,0"
+                         VerticalAlignment="Center" Opacity="0.85" />
+              <Border CornerRadius="4" Padding="5,1" Margin="8,0,2,0" VerticalAlignment="Center"
+                      BorderThickness="1" BorderBrush="{DynamicResource B.BrandTextFaint}"
+                      Background="#22FFFFFF">
+                <TextBlock Text="Ctrl K" FontSize="10.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource B.BrandText}" />
+              </Border>
+            </StackPanel>
+          </Button>
+
           <!-- 更多（⋮，2026-11-24）：行高 / 主题 / 检查更新 / 后台管理 收进一个下拉。
                标题栏原本四个药丸按钮并排，窗口一窄就挤；这里只留一个图标，铃铛（通知）单独保留。 -->
           <Button x:Name="BtnMore" Style="{StaticResource Title.Ghost}"
                   Width="36" Height="30" MinHeight="30" Padding="0"
-                  Click="OnToggleMore" ToolTip="更多：表格行高 / 界面主题 / 检查更新 / 后台管理">
+                  Click="OnToggleMore" ToolTip="更多：表格行高 / 界面主题 / 界面字号 / 检查更新 / 后台管理">
             <TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="15"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Button>
@@ -583,9 +602,17 @@
                   BorderThickness="0,1,0,0"
                   BorderBrush="{DynamicResource B.Border}">
             <Grid>
-              <TextBlock x:Name="TxtQuickFoot" FontSize="11" VerticalAlignment="Center"
-                         Foreground="{DynamicResource B.Muted}"
-                         Text="↑↓ 选择 · Enter 跳转 · Esc 关闭" />
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtQuickFoot" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource B.Muted}"
+                           Text="↑↓ 选择 · Enter 跳转 · Esc 关闭" />
+                <Border CornerRadius="4" Padding="5,1" Margin="10,0,0,0" VerticalAlignment="Center"
+                        Background="{DynamicResource B.AccentSoft}"
+                        BorderThickness="1" BorderBrush="{DynamicResource B.Accent}">
+                  <TextBlock FontSize="10.5" VerticalAlignment="Center" FontWeight="SemiBold"
+                             Foreground="{DynamicResource B.Accent}" Text="再按 Ctrl+K 关闭" />
+                </Border>
+              </StackPanel>
               <TextBlock x:Name="TxtQuickLibs" FontSize="11" HorizontalAlignment="Right"
                          VerticalAlignment="Center" Foreground="{DynamicResource B.Faint}"
                          Text="病种库 · 立项指南 · 德州物价 · 技术规范 · 基本物耗" />

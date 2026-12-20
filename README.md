@@ -3887,6 +3887,31 @@ RowHeight="NaN" MinRowHeight="{DynamicResource DgRowHeight}"
 `CompliancePanel.OnBack`，#65 界面构造补 `CompliancePanel`；**132/132 PASS**。
 离屏诊断：`--shot-page compliance:list:demo`（示例明细）、`compliance:path:4:常规:2:420`。
 
+### 9.56 界面字号缩放（2026-12-20，v1.5.10）
+
+标题栏「更多」下拉新增「界面字号」：**紧凑 90% / 标准 100% / 放大 110% / 特大 120%** 四档，
+给收费窗口大屏与老花眼用户用。实现要点：
+
+- **不做 DPI 缩放、不改全局 FontSize**：`MainWindow.xaml` 外层套一层 `<Grid x:Name="ScaleRoot">`，
+  `UiScale.Apply` 给它赋 `LayoutTransform = new ScaleTransform(s, s)` —— 排版按缩放后的真实尺寸重排，
+  文字、表格行高、列宽、标题栏一起等比变化（不会出现「字变大按钮没长高把字挤掉」）。
+  主窗逻辑宽 = `ActualWidth ÷ 倍数`，`ApplyCompactNav` 据此重算导航紧凑档；放大时窗口按钮收窄。
+- **清晰度**：倍数 > 100% 时把主窗与 ScaleRoot 的 `TextOptions.TextFormattingMode` 切到
+  `Ideal`（矢量放大），≤ 100% 回到 `Display`（像素对齐、小字锐利）；`UseLayoutRounding = true`。
+- **弹窗**：`WinFit.WindowReady` 回调在全局 `Window.Loaded` 后给后续创建的弹窗（更新确认 / 关闭确认 /
+  关联详情…）套同倍数 `LayoutTransform`（仅 > 100%；启动页与 `MainWindow` 除外）。
+- **入口两处，同一份设置**：标题栏「更多 → 界面字号」（四张样例卡，样例字随倍数放大，点选即生效并关闭；
+  底部「恢复标准」）与 **后台管理 → 系统设置 → 界面字号** 下拉（`CbUiScale`）；都写
+  `data/settings.json` 的 `uiScale`（本机私有键，不参与数据分发），`UiScale.Changed` 广播后主窗就地刷新。
+- **相关文件**：`src/Dip3Grouper.Desktop/UiScale.cs`（档位表 `Presets`、`LabelOf` / `Next` / `Apply` /
+  `ApplyToWindow` / `SetAndNotify`）、`MainWindow.xaml(.cs)`（`ScaleRoot`、`ScalePopup`、`InitScale` /
+  `SetScale` / `SyncScaleCards`）、`AppSettings.cs`（`UiScale` / `SetUiScale` / `ClampScale` 0.8~1.4）、`WinFit.cs`（`WindowReady`）。
+- **验证**：自检新增 #80「界面字号缩放」（四档循环 · 点选改 `ScaleRoot.LayoutTransform` · 落盘读回 ·
+  重启沿用 · 恢复标准后 `Transform.Identity` · 后台下拉联动主窗）；**133/133 PASS**。
+  离屏诊断：`--shot-scale <90|100|110|120> <输出.png>`（另存 `-panel.png` 字号面板），
+  `--probe-main more` 看「更多」菜单多出「界面字号」一行；1000×680 小屏下 120% 实测标题栏导航与
+  窗口按钮、数据表均正常显示。**本机 `data/settings.json` 演示后已恢复 `uiScale: 1.0`。**
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、

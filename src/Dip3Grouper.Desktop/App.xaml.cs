@@ -72,6 +72,9 @@ public partial class App : Application
         // 窗口工作区适配：全局注册一次，覆盖主窗 / 后台窗 / 各类弹窗；
         // 一定要在任何窗口创建前安装（诊断离屏窗会按 Left=-32000 自动豁免）。
         WinFit.Install();
+        // 窗口加载后的缩放透传：后续新建的弹窗（更新确认 / 关闭确认 / 关联详情…）同倍数缩放。
+        // 主窗自己由 MainWindow.InitScale 处理（含标题栏与无变换还原）。
+        WinFit.WindowReady = UiScale.ApplyToWindow;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             var ex = args.ExceptionObject as Exception;
@@ -477,6 +480,26 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Console.WriteLine("[shot-theme] FAIL " + ex.Message);
+                Console.WriteLine(ex.StackTrace);
+                DiagFinish(2);
+            }
+            return;
+        }
+
+        // 诊断模式：界面字号缩放离屏渲染（--shot-scale <百分比> <输出.png>，另存 -panel.png 字号面板）
+        if (e.Args.Contains("--shot-scale"))
+        {
+            try
+            {
+                State = new AppState();
+                State.Init(Jiceng);
+                var i = Array.IndexOf(e.Args, "--shot-scale");
+                Console.WriteLine("[shot-scale] " + Bench.ShotScale(double.Parse(e.Args[i + 1]), e.Args[^1]));
+                DiagFinish(0);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[shot-scale] FAIL " + ex.Message);
                 Console.WriteLine(ex.StackTrace);
                 DiagFinish(2);
             }

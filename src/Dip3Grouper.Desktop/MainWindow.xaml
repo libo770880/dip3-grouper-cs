@@ -21,8 +21,10 @@
                         UseAeroCaptionButtons="False" />
   </shell:WindowChrome.WindowChrome>
 
+  <!-- 界面字号缩放：UiScale.Apply 给 ScaleRoot 套 LayoutTransform（整体等比，含标题栏） -->
   <Grid>
-    <Grid.RowDefinitions>
+    <Grid x:Name="ScaleRoot">
+      <Grid.RowDefinitions>
       <RowDefinition Height="52" />
       <!-- 钉住的消息横幅（无内容时折叠，不占高度） -->
       <RowDefinition Height="Auto" />
@@ -177,6 +179,91 @@
       </Rectangle>
     </Border>
 
+    <!-- ================= 字号面板 =================
+         与主题色卡同一套视觉：四个档位（紧凑 90% / 标准 100% / 放大 110% / 特大 120%），
+         点选即生效，给收费窗口大屏 / 老花眼用户用。 -->
+    <Popup x:Name="ScalePopup" Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
+           PopupAnimation="Fade" HorizontalOffset="0">
+      <Border Width="300" Margin="6" CornerRadius="10"
+              Background="{DynamicResource B.Card}"
+              BorderBrush="{DynamicResource B.BorderStrong}" BorderThickness="1">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270"
+                            Color="#0f1728" Opacity="0.24" />
+        </Border.Effect>
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <Border Grid.Row="0" Background="{DynamicResource B.SoftBg}" CornerRadius="10,10,0,0"
+                  BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
+            <StackPanel Margin="16,10,16,10">
+              <TextBlock Text="界面字号" FontSize="13" FontWeight="Bold"
+                         Foreground="{DynamicResource B.Text}" />
+              <TextBlock Text="选中即生效，文字与表格行高一起缩放；只影响本机"
+                         FontSize="11" Margin="0,2,0,0" Foreground="{DynamicResource B.Muted}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <ItemsControl x:Name="ScaleHost" Grid.Row="1" Margin="10,12,10,2">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource ThemeSwatch}" Tag="{Binding Scale}"
+                        MouseLeftButtonUp="OnPickScale" Width="126">
+                  <Grid>
+                    <StackPanel>
+                      <Border Height="44" CornerRadius="8" BorderThickness="1"
+                              BorderBrush="{DynamicResource B.Border}"
+                              Background="{DynamicResource B.SoftBg}">
+                        <TextBlock Text="字号" FontSize="{Binding SampleSize}" FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource B.Text}" />
+                      </Border>
+                      <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                 Margin="0,7,0,0" HorizontalAlignment="Center"
+                                 Foreground="{DynamicResource B.Text}" />
+                      <TextBlock Text="{Binding Percent}" FontSize="11" Margin="0,1,0,0"
+                                 HorizontalAlignment="Center"
+                                 Foreground="{DynamicResource B.Muted}" />
+                    </StackPanel>
+
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,-4,-4,0" Width="18" Height="18" CornerRadius="9"
+                            Background="{DynamicResource B.Accent}"
+                            Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                      <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                 Foreground="{DynamicResource B.White}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border Grid.Row="2" Background="{DynamicResource B.SoftBg}" CornerRadius="0,0,10,10"
+                  BorderBrush="{DynamicResource B.Border}" BorderThickness="0,1,0,0">
+            <Grid Margin="16,7,10,7">
+              <TextBlock x:Name="TxtScaleCur" FontSize="11.5" VerticalAlignment="Center"
+                         Foreground="{DynamicResource B.Muted}" />
+              <Button x:Name="BtnScaleReset" Style="{StaticResource Btn.Ghost}" Content="恢复标准"
+                      HorizontalAlignment="Right" Padding="9,0" Height="24" MinHeight="24"
+                      FontSize="11.5" Click="OnResetScale" ToolTip="回到「标准」（100%）" />
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Popup>
+
     <!-- ================= 消息面板 ================= -->
     <Popup x:Name="NoticePopup" Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
            PopupAnimation="Fade" HorizontalOffset="0">
@@ -263,6 +350,23 @@
               <TextBlock x:Name="TxtThemeBtn" Grid.Column="2" Text="&#xE76C;"
                          FontFamily="Segoe MDL2 Assets" FontSize="11"
                          VerticalAlignment="Center" Foreground="{DynamicResource B.Faint}" />
+            </Grid>
+          </Button>
+
+          <Button x:Name="BtnScale" Style="{StaticResource Btn.Menu}" Click="OnToggleScale"
+                  ToolTip="界面字号缩放：紧凑 / 标准 / 放大 / 特大（只影响本机）">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="&#xE8A9;" FontFamily="Segoe MDL2 Assets"
+                         FontSize="13" VerticalAlignment="Center"
+                         Foreground="{DynamicResource B.Muted}" />
+              <TextBlock Grid.Column="1" Text="界面字号" Margin="10,0,0,0" VerticalAlignment="Center" />
+              <TextBlock x:Name="TxtScale" Grid.Column="2" Text="标准" FontSize="11.5"
+                         VerticalAlignment="Center" Foreground="{DynamicResource B.Muted}" />
             </Grid>
           </Button>
 
@@ -424,5 +528,6 @@
         <local:ToolPanel x:Name="ToolHost" />
       </Border>
     </Grid>
+      </Grid>
   </Grid>
 </Window>

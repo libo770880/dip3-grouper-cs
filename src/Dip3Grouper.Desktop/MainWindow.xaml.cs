@@ -117,7 +117,9 @@ public partial class MainWindow : Window
     private void ApplyCompactNav()
     {
         if (ActualWidth <= 0) return;   // 离屏构造 / 未显示时不判断
-        int mode = ActualWidth < 900 ? 2 : ActualWidth < 1180 ? 1 : 0;
+        // 缩放后 ScaleRoot 的逻辑宽 = 窗口实际宽 ÷ 倍数（LayoutTransform 不改变 ActualWidth）
+        var logical = ActualWidth / (UiScale.Current > 0 ? UiScale.Current : 1.0);
+        int mode = logical < 900 ? 2 : logical < 1180 ? 1 : 0;
         if (mode == _navCompact) return;
         _navCompact = mode;
 
@@ -132,6 +134,12 @@ public partial class MainWindow : Window
             rb.Padding = new Thickness(pad, 0, pad, 0);
             rb.FontSize = size;
         }
+        // 放大到超出标题栏时（模式 1 / 2）：窗口按钮收窄，给导航留位；回到正常档位时还原
+        var winBtnW = mode == 0 ? 40 : 32;
+        var closeBtnW = mode == 0 ? 44 : 34;
+        if (BtnMin != null) BtnMin.Width = winBtnW;
+        if (BtnMax != null) BtnMax.Width = winBtnW;
+        if (BtnClose != null) BtnClose.Width = closeBtnW;
         // 右侧操作区已收进「更多」下拉（2026-11-24），菜单项不随窗口宽度伸缩，这里不需要再调
     }
 
@@ -160,6 +168,9 @@ public partial class MainWindow : Window
 
     /// <summary>诊断/自检用：配色浮层的根元素（Popup 未打开时不在视觉树里，需单独渲染）</summary>
     internal FrameworkElement ThemePanel => ThemePopup.Child as FrameworkElement;
+
+    /// <summary>界面字号缩放的挂点（<see cref="UiScale.Apply"/> 给它套 LayoutTransform）；XAML 里叫 ScaleRoot</summary>
+    internal Grid ScaleSurface => (Grid)FindName("ScaleRoot");
 
     /// <summary>诊断/自检用：5 张主题卡</summary>
     internal IReadOnlyList<Views.Admin.ThemeCardVm> ThemeCards => _themeCards;
@@ -191,6 +202,146 @@ public partial class MainWindow : Window
         // 自己点选与后台改主题都走 ThemeManager.Changed 这一条路，选中态只有一处维护
         ThemeManager.Changed += OnThemeApplied;
         SyncThemeCards(ThemeManager.CurrentId);
+
+        // 界面字号：弹出面板挂在「更多」按钮旁，启动时按已保存的倍数应用
+        ScalePopup.PlacementTarget = BtnMore;
+        ScalePopup.Opened += (_, _) => PositionScalePopup();
+        SizeChanged += (_, _) => { if (ScalePopup.IsOpen) PositionScalePopup(); };
+        InitScale();
+    }
+
+    // ==================================================================
+    // 界面字号缩放（2026-12-20）：紧凑 90% / 标准 100% / 放大 110% / 特大 120%
+    // 菜单项在「更多」下拉里，点开是 4 张样例卡；点选即生效并落盘；记忆在本机 settings.json。
+    // ==================================================================
+
+    /// <summary>字号卡片的显示模型（卡片里「字号」样例的字号随倍数放大，4 张卡直观看出差别）</summary>
+    public sealed class ScaleCardVm : INotifyPropertyChanged
+    {
+        public double Scale { get; init; }
+        public string Name { get; init; } = "";
+        public string Percent { get; init; } = "";
+        public double SampleSize => Math.Round(15 * Scale, 1);
+        private bool _selected;
+        public bool IsSelected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
+        public event PropertyChangedEventHandler PropertyChanged;
+    }
+
+    private readonly List<ScaleCardVm> _scaleCards = new();
+
+    /// <summary>诊断/自检用：字号浮层的根元素</summary>
+    internal FrameworkElement ScalePanel => ScalePopup.Child as FrameworkElement;
+
+    /// <summary>诊断/自检用：当前选中的缩放倍数</summary>
+    internal double SelectedScale => _scaleCards.FirstOrDefault(c => c.IsSelected)?.Scale ?? UiScale.Current;
+
+    private void InitScale()
+    {
+        foreach (var (s, label) in UiScale.Presets)
+        {
+            _scaleCards.Add(new ScaleCardVm
+            {
+                Scale = s,
+                Name = label,
+                Percent = $"{s * 100:0}%",
+            });
+        }
+        ScaleHost.ItemsSource = _scaleCards;
+
+        UiScale.Apply(this, UiScale.Current);
+        SyncScaleCards(UiScale.Current);
+        UpdateScaleLabel();
+
+        // 后台系统设置也可能改字号：同一份 settings 变了后就地刷新
+        UiScale.Changed -= OnUiScaleChanged;
+        UiScale.Changed += OnUiScaleChanged;
+        Closed += (_, _) => UiScale.Changed -= OnUiScaleChanged;
+    }
+
+    /// <summary>外部（后台设置 / 自检）改了缩放倍数：重读并应用</summary>
+    private void OnUiScaleChanged()
+    {
+        UiScale.Apply(this, UiScale.Current);
+        SyncScaleCards(UiScale.Current);
+        UpdateScaleLabel();
+        _navCompact = -1;
+        ApplyCompactNav();
+    }
+
+    private void SyncScaleCards(double scale)
+    {
+        foreach (var c in _scaleCards) c.IsSelected = Math.Abs(c.Scale - scale) < 0.001;
+        TxtScaleCur.Text = $"当前：{UiScale.LabelOf(scale)}（{scale * 100:0}%）";
+    }
+
+    /// <summary>菜单项右侧与提示文字上的当前档位</summary>
+    private void UpdateScaleLabel()
+    {
+        TxtScale.Text = UiScale.Label;
+        BtnScale.ToolTip = $"界面字号：{UiScale.Label}（{UiScale.Current * 100:0}%，点开切换）";
+    }
+
+    private void OnToggleScale(object sender, RoutedEventArgs e)
+    {
+        if (ScalePopup.IsOpen) { ScalePopup.IsOpen = false; return; }
+        MorePopup.IsOpen = false;      // 从「更多」里点字号：先收菜单，再出字号面板
+        ScalePopup.IsOpen = true;
+    }
+
+    private void OnPickScale(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Border card || card.Tag is not double s) return;
+        SetScale(s, byUser: true);
+        ScalePopup.IsOpen = false;
+    }
+
+    private void OnResetScale(object sender, RoutedEventArgs e)
+    {
+        SetScale(UiScale.Default, byUser: true);
+        ScalePopup.IsOpen = false;
+    }
+
+    /// <summary>设置并应用界面字号（点卡片 / 恢复标准 / 自检共用）</summary>
+    private void SetScale(double scale, bool byUser)
+    {
+        var v = SettingsStore.ClampScale(scale);
+        var changed = Math.Abs(v - UiScale.Current) > 0.0001;
+        if (changed)
+        {
+            SettingsStore.SetUiScale(v);
+            if (byUser)
+                AuditLog.Write(AuditAction.Setting, "界面字号",
+                    $"前台切换界面字号为「{UiScale.LabelOf(v)}」（{v * 100:0}%）");
+        }
+        UiScale.Apply(this, v);
+        SyncScaleCards(v);
+        UpdateScaleLabel();
+        _navCompact = -1;      // 逻辑宽度随倍数变化，重算标题栏紧凑档
+        ApplyCompactNav();
+    }
+
+    /// <summary>自检用：与点击卡片走同一条路径</summary>
+    internal void PickScaleForTest(double scale) => SetScale(scale, byUser: true);
+
+    /// <summary>菜单右边缘与「更多」按钮对齐（与主题面板同一套算法）</summary>
+    private void PositionScalePopup()
+    {
+        if (ScalePopup.Child is not FrameworkElement fe) return;
+        var w = fe.Width + fe.Margin.Left + fe.Margin.Right;
+        var off = -(w - BtnMore.ActualWidth - 4);
+        var left = BtnMore.TranslatePoint(new Point(0, 0), this).X + off;
+        if (left + w > ActualWidth - 8) off -= (left + w) - (ActualWidth - 8);
+        if (left < 8) off += 8 - left;
+        ScalePopup.HorizontalOffset = off;
     }
 
     /// <summary>「更多」下拉：行高 / 主题 / 检查更新 / 后台管理（2026-11-24 从标题栏一排按钮收进来）</summary>

@@ -101,6 +101,7 @@ public partial class AdminSettingsView : UserControl
         TxtNewPass.Clear();
         TxtNewPass2.Clear();
         SyncTheme(ThemeManager.CurrentId);
+        FillUiScale();
         RefreshPassHint();
         RefreshFollowHint();
         SetBasicStatus(null);
@@ -131,6 +132,40 @@ public partial class AdminSettingsView : UserControl
     private void SyncTheme(string id)
     {
         foreach (var t in _themes) t.IsSelected = t.Id == id;
+    }
+
+    // ==================================================================
+    // 界面字号（与标题栏「更多 → 界面字号」共用 data/settings.json 的 uiScale）
+    // ==================================================================
+
+    private bool _scaleFilling;
+
+    private void FillUiScale()
+    {
+        _scaleFilling = true;
+        try
+        {
+            CbUiScale.Items.Clear();
+            var cur = UiScale.Current;
+            var sel = 0;
+            for (var i = 0; i < UiScale.Presets.Length; i++)
+            {
+                var (s, label) = UiScale.Presets[i];
+                CbUiScale.Items.Add(new ComboBoxItem { Content = $"{label}（{s * 100:0}%）", Tag = s });
+                if (Math.Abs(s - cur) < 0.001) sel = i;
+            }
+            CbUiScale.SelectedIndex = sel;
+        }
+        finally { _scaleFilling = false; }
+    }
+
+    private void OnPickUiScale(object sender, SelectionChangedEventArgs e)
+    {
+        if (_scaleFilling || CbUiScale.SelectedItem is not ComboBoxItem it || it.Tag is not double s) return;
+        if (Math.Abs(s - UiScale.Current) < 0.001) return;
+        var v = UiScale.SetAndNotify(s);
+        AuditLog.Write(AuditAction.Setting, "系统设置", $"切换界面字号为「{UiScale.LabelOf(v)}」（{v * 100:0}%）");
+        SetBasicStatus($"界面字号已切换为「{UiScale.LabelOf(v)}」并保存", true);
     }
 
     // ==================================================================

@@ -61,6 +61,12 @@ public sealed class AppSettings
     public bool? CompactRows { get; set; }
 
     /// <summary>
+    /// 界面字号缩放倍数：1.0 = 标准（默认），0.9 = 紧凑，1.1 = 放大，1.2 = 特大。
+    /// 桌面端专有；本机私有键，不参与数据分发。可空：缺省按 1.0 处理。
+    /// </summary>
+    public double? UiScale { get; set; }
+
+    /// <summary>
     /// 局域网「数据分发中心」地址（形如 <c>http://10.0.0.8:3210</c>，也接受只写 <c>10.0.0.8:3210</c>）。
     /// 留空 = 本机独立使用，不做任何联网检查。**本机私有键，不参与数据分发。**
     /// </summary>
@@ -141,6 +147,21 @@ public static class SettingsStore
     {
         if (Current.CompactRows == value) return;
         Current.CompactRows = value;
+        Save();
+    }
+
+    /// <summary>界面字号缩放倍数（默认 1.0；越界夹到 0.8~1.4）</summary>
+    public static double UiScale => ClampScale(Current.UiScale ?? 1.0);
+
+    /// <summary>把缩放倍数夹到可用范围</summary>
+    public static double ClampScale(double v) => double.IsNaN(v) ? 1.0 : Math.Clamp(v, 0.8, 1.4);
+
+    /// <summary>改界面字号缩放并立即落盘</summary>
+    public static void SetUiScale(double value)
+    {
+        var v = ClampScale(value);
+        if (Current.UiScale.HasValue && Math.Abs(Current.UiScale.Value - v) < 0.0001) return;
+        Current.UiScale = v;
         Save();
     }
 

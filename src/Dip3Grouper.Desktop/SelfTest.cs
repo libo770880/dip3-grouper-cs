@@ -46,8 +46,21 @@ internal static class SelfTest
         return null;
     }
 
-    private static double Lum(string hex)
+    /// <summary>按名称在可视树里找指定类型的子元素（自检用）</summary>
+    private static T FindChild<T>(DependencyObject root, string name) where T : FrameworkElement
     {
+        if (root == null) return null;
+        if (root is T hit && hit.Name == name) return hit;
+        var n = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < n; i++)
+        {
+            var r = FindChild<T>(VisualTreeHelper.GetChild(root, i), name);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static double Lum(string hex)    {
         var c = (Color)ColorConverter.ConvertFromString(hex);
         static double F(byte v)
         {
@@ -2232,6 +2245,113 @@ internal static class SelfTest
                 AppPaths.SetRoot(origRoot);
                 SettingsStore.Reload();
                 ThemeManager.Apply(origTheme);
+            }
+        });
+
+        // 界面字号缩放（2026-12-20）：四档（紧凑 90 / 标准 100 / 放大 110 / 特大 120）
+        // 入口在「更多」下拉里；点选即生效且落盘；LayoutTransform 真改到 ScaleRoot；重启后沿用。
+        Check("界面字号缩放（四档 / 点选生效落盘 / LayoutTransform 改到根元素 / 重启沿用 / 恢复标准）", d =>
+        {
+            var origRoot = AppPaths.Root;
+            var tmp = Path.Combine(Path.GetTempPath(), "dip3-uiscale-" + Guid.NewGuid().ToString("N")[..8]);
+            MainWindow win = null;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tmp, "data"));
+                AppPaths.SetRoot(tmp);
+                SettingsStore.Reload();
+
+                // ① 纯逻辑：档位、标签、下一档、越界夹取
+                if (UiScale.Presets.Length != 4) throw new Exception($"档位 {UiScale.Presets.Length} 个，应为 4");
+                if (UiScale.LabelOf(1.0) != "标准" || UiScale.LabelOf(1.2) != "特大") throw new Exception("档位名称不对");
+                if (Math.Abs(UiScale.Next(0.9) - 1.0) > 0.001 || Math.Abs(UiScale.Next(1.2) - 0.9) > 0.001)
+                    throw new Exception("档位循环不对");
+                if (Math.Abs(SettingsStore.ClampScale(9) - 1.4) > 0.001 || Math.Abs(SettingsStore.ClampScale(0.1) - 0.8) > 0.001)
+                    throw new Exception("缩放倍数越界夹取不对");
+                if (SettingsStore.UiScale != 1.0) throw new Exception($"缺省倍数 {SettingsStore.UiScale}，应为 1.0");
+
+                win = new MainWindow();
+                var scaleRoot = win.ScaleSurface;
+                if (scaleRoot == null) throw new Exception("主窗口没有 ScaleRoot（字号缩放没挂点）");
+                var btn = (Button)win.FindName("BtnScale");
+                if (btn == null) throw new Exception("「更多」里没有界面字号入口");
+                if (win.MorePanel == null || !btn.IsDescendantOf(win.MorePanel))
+                    throw new Exception("界面字号按钮没在「更多」下拉里");
+                if (win.ScalePanel == null) throw new Exception("字号面板没有内容");
+                var cards = scaleRoot.FindName("ScaleHost") as ItemsControl;
+                if (cards == null) throw new Exception("字号面板没有档位绑定点");
+
+                // ② 初始：标准，LayoutTransform 为空（identity），选中态只有 1 张
+                if (Math.Abs(win.SelectedScale - 1.0) > 0.001) throw new Exception($"初始选中档 {win.SelectedScale}");
+                if (scaleRoot.LayoutTransform is ScaleTransform st0 && (Math.Abs(st0.ScaleX - 1) > 0.001))
+                    throw new Exception("初始状态不该有缩放变换");
+
+                // ③ 四档逐一点选：设置 / 选中态 / LayoutTransform 三者同步，且选中态唯一
+                foreach (var (s, label) in UiScale.Presets)
+                {
+                    win.PickScaleForTest(s);
+                    if (Math.Abs(SettingsStore.UiScale - s) > 0.001)
+                        throw new Exception($"点「{label}」后设置里是 {SettingsStore.UiScale}");
+                    if (Math.Abs(win.SelectedScale - s) > 0.001)
+                        throw new Exception($"点「{label}」后选中档是 {win.SelectedScale}");
+                    var cardsNow = (win.ScalePanel as FrameworkElement)?.DataContext;
+                    var countSelected = scaleRoot.FindName("ScaleHost") is ItemsControl ic
+                        && ic.ItemsSource is IEnumerable<MainWindow.ScaleCardVm> vms
+                        ? vms.Count(v => v.IsSelected) : 1;
+                    if (countSelected != 1) throw new Exception($"选中态不唯一（{countSelected} 张）");
+
+                    var lt = scaleRoot.LayoutTransform as ScaleTransform;
+                    if (Math.Abs(s - 1.0) < 0.001)
+                    {
+                        if (lt != null) throw new Exception("标准档应清掉缩放变换（Transform.Identity）");
+                    }
+                    else
+                    {
+                        if (lt == null || Math.Abs(lt.ScaleX - s) > 0.001 || Math.Abs(lt.ScaleY - s) > 0.001)
+                            throw new Exception($"点「{label}」后 LayoutTransform 没套上 {s}（{(lt == null ? "null" : lt.ScaleX.ToString())}）");
+                    }
+                }
+
+                // ④ 落盘：重新读回，仍是最后选的那档（特大 1.2）
+                SettingsStore.Reload();
+                if (Math.Abs(SettingsStore.UiScale - 1.2) > 0.001)
+                    throw new Exception($"落盘后读回 {SettingsStore.UiScale}，应为 1.2");
+
+                // ⑤ 模拟重启：新建窗口按已保存倍数应用
+                win.Close();
+                win = new MainWindow();
+                var lt2 = win.ScaleSurface.LayoutTransform as ScaleTransform;
+                if (Math.Abs(win.SelectedScale - 1.2) > 0.001) throw new Exception("重启后选中档不是已保存的特大");
+                if (lt2 == null || Math.Abs(lt2.ScaleX - 1.2) > 0.001) throw new Exception("重启后没有按已保存倍数缩放");
+
+                // ⑥ 恢复标准：回到 1.0 且落盘
+                win.PickScaleForTest(1.0);
+                if (win.SelectedScale != 1.0 || win.ScaleSurface.LayoutTransform != Transform.Identity)
+                    throw new Exception("恢复标准后没回到 1.0 / 无变换");
+                SettingsStore.Reload();
+                if (Math.Abs(SettingsStore.UiScale - 1.0) > 0.001) throw new Exception("恢复标准后设置没落盘");
+
+                // ⑦ 后台系统设置页也有同一个下拉，并且改完能广播回主窗
+                var admin = new AdminSettingsView();
+                admin.EnsureLoaded();
+                var cb = admin.FindName("CbUiScale") as ComboBox;
+                if (cb == null) throw new Exception("后台系统设置页缺「界面字号」下拉");
+                if (cb.Items.Count != UiScale.Presets.Length)
+                    throw new Exception($"后台字号下拉 {cb.Items.Count} 项，应为 {UiScale.Presets.Length}");
+                var before = win.ScaleSurface.LayoutTransform;
+                UiScale.SetAndNotify(1.1);
+                if (win.SelectedScale != 1.1)
+                    throw new Exception("后台改字号后主窗选中档没同步");
+                if (win.ScaleSurface.LayoutTransform is not ScaleTransform lt3 || Math.Abs(lt3.ScaleX - 1.1) > 0.001)
+                    throw new Exception("后台改字号后主窗 LayoutTransform 没跟着变");
+
+                d($"4 档 {string.Join("/", UiScale.Presets.Select(p => $"{p.Scale * 100:0}%"))} · 点选即改 ScaleRoot.LayoutTransform · 落盘读回一致 · 重启沿用 · 恢复标准 · 后台下拉联动");
+            }
+            finally
+            {
+                win?.Close();
+                AppPaths.SetRoot(origRoot);
+                SettingsStore.Reload();
             }
         });
 

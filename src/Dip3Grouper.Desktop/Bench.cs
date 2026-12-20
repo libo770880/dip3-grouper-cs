@@ -469,6 +469,49 @@ internal static class Bench
         return $"{th.Id} 选中={selected} bar=1300×52 panel={w}×{h}";
     }
 
+    /// <summary>
+    /// 界面字号缩放离屏截图（--shot-scale 110 <输出.png>）：
+    /// 按指定百分比把「单条分组」首页缩放着渲染出来，并另存一张字号选择面板（-panel.png）。
+    /// 只做内存态，不改 settings.json。
+    /// </summary>
+    public static string ShotScale(double percent, string outPath)
+    {
+        var s = SettingsStore.ClampScale(percent / 100.0);
+        var win = new MainWindow();
+        UiScale.Apply(win, s);
+
+        var root = (FrameworkElement)win.Content;
+        root.Measure(new Size(1300, 870));
+        root.Arrange(new Rect(0, 0, 1300, 870));
+        root.UpdateLayout();
+
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(1300, 870, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(root);
+        SavePng(bmp, outPath);
+
+        // 字号选择面板单独渲染（Popup 未打开时不在视觉树里）
+        if (win.ScalePanel is FrameworkElement panel)
+        {
+            panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var w = (int)Math.Ceiling(panel.DesiredSize.Width);
+            var h = (int)Math.Ceiling(panel.DesiredSize.Height);
+            panel.Arrange(new Rect(0, 0, w, h));
+            panel.UpdateLayout();
+            var pbmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96,
+                System.Windows.Media.PixelFormats.Pbgra32);
+            pbmp.Render(panel);
+            SavePng(pbmp, System.IO.Path.Combine(
+                System.IO.Path.GetDirectoryName(outPath) ?? ".",
+                System.IO.Path.GetFileNameWithoutExtension(outPath) + "-panel.png"));
+        }
+
+        var lt = win.ScaleSurface.LayoutTransform as System.Windows.Media.ScaleTransform;
+        win.Close();
+        return $"scale={s:0.##} selected={win.SelectedScale:0.##} " +
+               $"layout={(lt == null ? "identity" : lt.ScaleX.ToString("0.##"))}";
+    }
+
     private static void SavePng(System.Windows.Media.Imaging.BitmapSource src, string path)
     {
         var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();

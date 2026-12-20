@@ -31,6 +31,12 @@ public static class WinFit
     /// <summary>窗口尺寸最多占工作区的比例，四周留白，避免低分辨率下顶满整屏。</summary>
     private const double FillRatio = 0.92;
 
+    /// <summary>
+    /// 全局窗口适配结束后的回调（由 App 注册，把当前缩放倍数透写给后续创建的 WPF 弹窗）。
+    /// 只在 WinFit 里持有 <c>Action&lt;Window&gt;</c>，不引用具体窗口类型，避免基础层反向依赖。
+    /// </summary>
+    public static Action<Window> WindowReady;
+
     /// <summary>缓存窗口首次声明尺寸，保证重复钳制幂等。</summary>
     private static readonly DependencyProperty DeclaredSizeProperty =
         DependencyProperty.RegisterAttached("DeclaredSize", typeof(Size), typeof(WinFit),
@@ -52,7 +58,10 @@ public static class WinFit
         // 大窗（主窗 / 后台窗）在自身 OnSourceInitialized 已先钳过一次，这里幂等 no-op；
         // 弹窗在这里首次钳制；诊断离屏窗按 Left=-32000 豁免。
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
-            new RoutedEventHandler((s, _) => { if (s is Window w) Clamp(w, true); }));
+            new RoutedEventHandler((s, _) =>
+            {
+                if (s is Window w) { Clamp(w, true); WindowReady?.Invoke(w); }
+            }));
 
         // DPI 随显示器 / 缩放变化：同样对所有已存在窗口重钳（只收越界）。
         EventManager.RegisterClassHandler(typeof(Window), Window.DpiChangedEvent,

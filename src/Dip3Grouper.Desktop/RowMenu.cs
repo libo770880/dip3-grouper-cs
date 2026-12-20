@@ -100,6 +100,7 @@ public static class RowMenu
                     var now = DezhouPriceView.ToggleFav(v);
                     Flash(now ? "已加入常用收藏" : "已移出常用收藏");
                 });
+                Add("AI 解读这条项目", () => v.AiExplain?.Invoke(v));
                 Sep();
                 Add("复制项目编码", () => Copy(v.Code, "已复制项目编码"));
                 Add("复制项目名称", () => Copy(v.Name, "已复制项目名称"));

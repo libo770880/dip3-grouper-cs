@@ -1617,6 +1617,58 @@ internal static class SelfTest
               "不存在的项目=强制声明近似条文 · 德州注入价格、北京禁止报金额 · 零证据禁止臆断");
         });
 
+        Check("物价解读 AI·单条物价解读（[P1] 自身证据 / 相关佐证 / 提示词约束）", d =>
+        {
+            var st = App.State;
+            var cfg = PriceAiSettingsStore.Current.Clone();
+            cfg.Region = "山东省德州市";
+            cfg.ApiKey = "sk-never-in-prompt-9999";
+
+            // 取一条真实存在的主项目做样本
+            var item = st.Dezhou.Items.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.Price3)
+                                                        && !string.IsNullOrWhiteSpace(i.ServiceOutput)
+                                                        && (i.Kind ?? "main") == "main")
+                       ?? st.Dezhou.Items.First();
+            var ask = PriceAiKnowledge.BuildForPrice(st, item, cfg);
+
+            if (ask.Evidences.Count == 0 || ask.Evidences[0].Tag != "P1")
+                throw new Exception("单条物价解读没有把项目自身作为 [P1] 证据");
+            if (!ask.Evidences[0].Text.Contains(item.Code) || !ask.Evidences[0].Text.Contains(item.Name))
+                throw new Exception("[P1] 证据里缺编码或名称");
+            if (!ask.Evidences[0].Text.Contains(item.Price3))
+                throw new Exception("[P1] 证据里没有三级价格");
+            if (!ask.HasLocalPrice || ask.PriceCount < 1)
+                throw new Exception("德州地区没有把本地落地价证据带上");
+
+            // 证据编号不重复（回引不串）
+            if (ask.Evidences.Select(e => e.Tag).Distinct().Count() != ask.Evidences.Count)
+                throw new Exception("单条解读的证据编号重复");
+            if (ask.Evidences.Any(e => string.IsNullOrWhiteSpace(e.Text)))
+                throw new Exception("单条解读存在空证据");
+
+            // 提示词：逐项解读要点 + 引用编号约束 + 不泄露密钥
+            if (!ask.SystemPrompt.Contains("单条物价项目解读"))
+                throw new Exception("单条解读的系统提示词没有写明任务");
+            if (!ask.UserPrompt.Contains("逐项解读") || !ask.UserPrompt.Contains("[G]"))
+                throw new Exception("单条解读的用户提示词缺解读要点或引用要求");
+            if (ask.SystemPrompt.Contains(cfg.ApiKey) || ask.UserPrompt.Contains(cfg.ApiKey))
+                throw new Exception("密钥混进了单条解读提示词");
+
+            // 非德州地区不注入本地价
+            var other = cfg.Clone(); other.Region = "北京市";
+            var ask2 = PriceAiKnowledge.BuildForPrice(st, item, other);
+            if (ask2.HasLocalPrice || ask2.PriceCount != 1)
+                throw new Exception("非德州地区仍注入了本地落地价");
+
+            // [P1] 文本要包含服务产出 / 价格构成等说明
+            var full = PriceAiKnowledge.BuildPriceEvidenceText(item);
+            if (string.IsNullOrWhiteSpace(item.ServiceOutput) == false && !full.Contains("服务产出"))
+                throw new Exception("证据文本缺服务产出字段");
+
+            d($"样本 {item.Code} {item.Name} · [P1]+指南 {ask.GuideCount}/解读 {ask.JieduCount}/落地价 {ask.PriceCount} · " +
+              $"证据 {ask.Evidences.Count} 条编号唯一 · 非德州不注入价格");
+        });
+
         Check("物价解读 AI·OpenAI 兼容协议 / 错误码 / 密钥脱敏（本地假服务端到端）", d =>
         {
             // 纯函数部分：请求体字段、错误码映射、思考型模型、脱敏

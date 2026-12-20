@@ -58,7 +58,7 @@
     </Grid.RowDefinitions>
 
     <!-- ================= 0 头部 ================= -->
-    <Border Grid.Row="0" Padding="16,11,12,11" Background="{DynamicResource B.SoftBg}"
+    <Border x:Name="HeadBar" Grid.Row="0" Padding="16,11,12,11" Background="{DynamicResource B.SoftBg}"
             BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
       <Grid>
         <Grid.ColumnDefinitions>

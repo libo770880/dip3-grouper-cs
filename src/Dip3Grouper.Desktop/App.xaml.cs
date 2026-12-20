@@ -485,6 +485,26 @@ public partial class App : Application
             return;
         }
 
+        // 诊断模式：单条物价 AI 解读弹窗离屏渲染（--shot-priceai <编码|名称> <输出.png>）
+        if (e.Args.Contains("--shot-priceai"))
+        {
+            try
+            {
+                State = new AppState();
+                State.Init(Jiceng);
+                var i = Array.IndexOf(e.Args, "--shot-priceai");
+                Console.WriteLine("[shot-priceai] " + Bench.ShotPriceAi(e.Args[i + 1], e.Args[^1]));
+                DiagFinish(0);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[shot-priceai] FAIL " + ex.Message);
+                Console.WriteLine(ex.StackTrace);
+                DiagFinish(2);
+            }
+            return;
+        }
+
         // 诊断模式：前台主题选择离屏渲染（--shot-theme <主题id> <输出前缀>，产出 -bar / -panel 两张）
         if (e.Args.Contains("--shot-theme"))
         {

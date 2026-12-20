@@ -536,6 +536,37 @@ internal static class Bench
         return $"'{query}' → {n} 条命中";
     }
 
+    /// <summary>
+    /// 诊断：单条物价 AI 解读弹窗离屏渲染（--shot-priceai 编码|名称 输出.png）。
+    /// 只跑本机检索装配，不调用模型：把 [P1] 自证 + [G]/[J] 证据、气泡与提示渲染出来。
+    /// </summary>
+    public static string ShotPriceAi(string key, string outPath)
+    {
+        var st = App.State;
+        var item = st.Dezhou.Items.FirstOrDefault(i =>
+                       string.Equals(i.Code, key, StringComparison.Ordinal))
+                   ?? st.Dezhou.Items.FirstOrDefault(i =>
+                       (i.Name ?? "").Contains(key, StringComparison.Ordinal));
+        if (item == null) return $"未找到物价项目：{key}";
+
+        var w = new PriceAiWindow(st) { Width = 760, Height = 820 };
+        w.Arrange(new Rect(0, 0, 760, 820));
+        w.UpdateLayout();
+        w.ShowProjectForTest(item);
+
+        var root = (FrameworkElement)w.Content;
+        root.Measure(new Size(760, 820));
+        root.Arrange(new Rect(0, 0, 760, 820));
+        root.UpdateLayout();
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(760, 820, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(root);
+        SavePng(bmp, outPath);
+        // 不在这里 Close：唯一窗口关闭会触发 WPF 自动 Shutdown，随后 DiagFinish 会报「应用已关闭」；
+        // 诊断窗口交给 App.DiagFinish 统一关闭。
+        return $"{item.Code} {item.Name}";
+    }
+
     private static void SavePng(System.Windows.Media.Imaging.BitmapSource src, string path)
     {
         var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();

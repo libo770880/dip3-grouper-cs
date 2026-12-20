@@ -524,6 +524,122 @@ public static class PriceAiKnowledge
     }
 
     /// <summary>
+    /// 单条物价的「AI 解读」提问装配：把该条目自身作为第一条证据（P1），
+    /// 再检索立项指南 / 解读辅导 / 本地落地价作佐证，让模型结合本地数据逐项解读。
+    /// </summary>
+    public static PriceAiAsk BuildForPrice(AppState st, DezhouPriceItem item, PriceAiSettings cfg)
+    {
+        cfg = PriceAiSettingsStore.Normalize(cfg);
+        if (st.Lixiang.State.Sections.Count == 0) st.Lixiang.Load();
+        if (st.Dezhou.Items.Count == 0) st.Dezhou.Load();
+
+        var region = cfg.Region;
+        var hasLocal = LocalPriceAvailable(region);
+        var name = (item.Name ?? "").Replace("\r", "").Replace("\n", " ").Trim();
+
+        // 先检索相关条文，再与该条目合并编号
+        var guides = SearchGuides(st, name, cfg.TopK);
+        var jiedu = SearchJiedu(st, name, cfg.JieduK);
+        var prices = SearchPrices(st, name, region, Math.Max(1, cfg.PriceK));
+
+        var all = new List<PriceAiEvidence>();
+        void AddEv(PriceAiEvidence e, string tag)
+        {
+            e.Tag = tag;
+            all.Add(e);
+        }
+        AddEv(PriceEvidenceOf(item), "P1");
+        for (var i = 0; i < guides.Count; i++) AddEv(guides[i], "G" + (i + 1));
+        for (var i = 0; i < jiedu.Count; i++) AddEv(jiedu[i], "J" + (i + 1));
+        for (var i = 0; i < prices.Count; i++) AddEv(prices[i], "P" + (i + 2));
+
+        var self = new PriceAiAsk
+        {
+            Question = $"解读物价项目：{item.Code} {name}",
+            Region = region,
+            Evidences = all,
+            HasLocalPrice = hasLocal,
+            FuzzyOnly = guides.Count == 0 && jiedu.Count == 0,
+            GuideCount = guides.Count,
+            JieduCount = jiedu.Count,
+            PriceCount = prices.Count + 1,
+            SystemPrompt = BuildPriceSystemPrompt(region, all, hasLocal),
+            UserPrompt =
+                $"请依据证据逐项解读这条物价项目：\n" +
+                $"① 这条项目是什么、怎么计价、与哪些立项指南条目对应（引 [G]）；\n" +
+                $"② 价格由什么组成、医保支付与自付比例、扣减基本物耗/加收项的注意事项；\n" +
+                $"③ 解读辅导（[J]）与本地落地价（[P]）里有什么补充说明；\n" +
+                $"④ 临床与收费时最容易搞错的 1~2 个点。\n" +
+                $"只引用证据编号（[G]/[J]/[P]），证据里没有的金额不得编造。",
+        };
+        self.Status = all.Count == 0
+            ? $"未检索到相关条文 · 地区 {region}"
+            : $"引用 指南 {self.GuideCount} · 解读 {self.JieduCount} · 落地价 {self.PriceCount} · 地区 {region}";
+        if (!hasLocal) self.Status += "（本地价格表未收录，不报金额）";
+        return self;
+    }
+
+    /// <summary>把一条物价记录转成 P1 证据（含三级/二级/一级价格、医保、自付、扣减与各项说明文字）。</summary>
+    public static PriceAiEvidence PriceEvidenceOf(DezhouPriceItem it) => new()
+    {
+        Tag = "P1",
+        Kind = "price",
+        Source = "德州市物价 · " + (it.Doc ?? "落地文件"),
+        Title = $"{it.Code} {it.Name}",
+        Text = BuildPriceEvidenceText(it),
+    };
+
+    public static string BuildPriceEvidenceText(DezhouPriceItem it)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"编码：{it.Code}");
+        sb.AppendLine($"名称：{it.Name}");
+        if (!string.IsNullOrWhiteSpace(it.Category)) sb.AppendLine($"类别：{it.Category}");
+        if (!string.IsNullOrWhiteSpace(it.Unit)) sb.AppendLine($"计价单位：{it.Unit}");
+        var kind = it.Kind switch { "add" => "加收项", "ext" => "扩展项", _ => "主项" };
+        sb.AppendLine($"项目性质：{kind}");
+        sb.AppendLine($"三级/二级/一级价格：{it.Price3} / {it.Price2} / {it.Price1}");
+        if (!string.IsNullOrWhiteSpace(it.Deduct)) sb.AppendLine($"扣减基本物耗：{it.Deduct}");
+        if (!string.IsNullOrWhiteSpace(it.Insurance)) sb.AppendLine($"医保支付：{it.Insurance}");
+        if (!string.IsNullOrWhiteSpace(it.SelfPay)) sb.AppendLine($"个人自付：{it.SelfPay}");
+        sb.AppendLine($"落地文件：{it.Doc}（执行日期 {it.Exec}）");
+        void Add(string label, string v)
+        {
+            if (string.IsNullOrWhiteSpace(v)) return;
+            sb.AppendLine($"{label}：{v.Replace("\r", "").Replace("\n", " ").Trim()}");
+        }
+        Add("服务产出", it.ServiceOutput);
+        Add("价格构成", it.PriceComposition);
+        Add("计价说明", it.Usage);
+        Add("备注", it.Note);
+        return sb.ToString().Trim();
+    }
+
+    private static string BuildPriceSystemPrompt(string region, List<PriceAiEvidence> evidences, bool hasLocal)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("你是医院医保物价解读助手。下面是一次「单条物价项目解读」，用户给出一条德州市落地价项目，");
+        sb.AppendLine("以及本机检索出的立项指南 / 解读辅导 / 本地落地价证据。请严格依据这些证据作答，");
+        sb.AppendLine("不得引用证据之外的政策、文号、比例或金额；证据不足就明确说「本机检索未找到对应条文」。");
+        sb.AppendLine($"地区口径：{region}。");
+        if (!hasLocal) sb.AppendLine("本地落地价表未收录本地区，禁止报出任何金额。");
+        sb.AppendLine("回答要求：条目式、简洁、可操作；每个结论后用 [G#]/[J#]/[P#] 标注引用编号；");
+        sb.AppendLine("先给一句总览，再分点解读，最后给「收费与临床注意事项」。");
+        if (evidences.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("=== 证据 ===");
+            foreach (var e in evidences)
+            {
+                sb.AppendLine($"[{e.Tag}] {e.Source} · {e.Title}");
+                sb.AppendLine(e.Text);
+                sb.AppendLine();
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// 组装发给模型的 messages：每轮都用**本轮最新检索结果**当 system，
     /// 再带最近 N 轮对话（只带文本，不带旧证据，避免上下文里出现过期编号）。
     /// </summary>

@@ -12,6 +12,16 @@ using Dip3Grouper;
 
 namespace Dip3GrouperApp.Desktop.Views;
 
+/// <summary>轻量无参 ICommand：给详情卡里的按钮用（避免把委托写进 XAML 代码后置）。</summary>
+internal sealed class DelegateCommand : ICommand
+{
+    private readonly Action _run;
+    public DelegateCommand(Action run) => _run = run;
+    public bool CanExecute(object parameter) => true;
+    public void Execute(object parameter) => _run?.Invoke();
+    public event EventHandler CanExecuteChanged { add { } remove { } }
+}
+
 /// <summary>德州物价表格的一行。</summary>
 public class DzRowVm : INotifyPropertyChanged
 {
@@ -55,6 +65,11 @@ public class DzRowVm : INotifyPropertyChanged
 
     /// <summary>收藏态变化后的回调（页面据此刷新「仅看收藏(N)」并在需要时重载列表）</summary>
     public Action<DzRowVm, bool> FavToggled { get; set; }
+
+    /// <summary>点「AI 解读」：把这条物价交给模型逐项解读（页面注入实际打开的入口）</summary>
+    public Action<DzRowVm> AiExplain { get; set; }
+    public bool HasAiExplain => AiExplain != null;
+    public ICommand AiExplainCommand => new DelegateCommand(() => AiExplain?.Invoke(this));
 
     private List<LxBlock> _blocks;
 
@@ -2125,6 +2140,7 @@ public partial class DezhouPriceView : UserControl
             IsFav = App.State.DezhouFav.Has(it.Code),
             FavToggled = OnVmFavToggled,
             BlocksFactory = () => BuildBlocks(it, FocusUsage),
+            AiExplain = vm => PriceAiWindow.Open(Window.GetWindow(this), it),
         };
     }
 

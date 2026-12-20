@@ -246,11 +246,17 @@
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button Grid.Column="3" Style="{StaticResource Btn.Link}" Content="收起"
+                <Button Grid.Column="4" Style="{StaticResource Btn.Link}" Content="收起"
                         Margin="10,0,0,0" VerticalAlignment="Center"
                         local:DetailToggle.Collapse="True"
                         ToolTip="收起本行详情（也可直接点卡片空白处，或再点一次本行）" />
+                <Button Grid.Column="3" Style="{StaticResource Btn.Link}" Content="AI 解读"
+                        Margin="10,0,0,0" VerticalAlignment="Center"
+                        Command="{Binding AiExplainCommand}"
+                        Visibility="{Binding HasAiExplain, Converter={StaticResource BoolToVis}}"
+                        ToolTip="让物价解读 AI 结合立项指南 / 解读辅导 / 本地落地价逐项解读这条项目" />
                 <Border Grid.Column="0" Style="{StaticResource Chip}" VerticalAlignment="Center">
                   <TextBox Style="{StaticResource Tx.Sel}" Text="{Binding Code, Mode=OneWay}"
                            FontFamily="{StaticResource Font.Mono}" FontSize="11" FontWeight="Bold"

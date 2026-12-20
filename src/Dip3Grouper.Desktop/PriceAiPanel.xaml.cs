@@ -30,6 +30,8 @@ public partial class PriceAiPanel : UserControl
         "浙江省", "河南省", "河北省", "四川省",
     };
 
+    private Window _ownerWin;
+
     private AppState _st;
     private bool _ready;
     private bool _filling;              // 填充 ComboBox / 表单时挡住 SelectionChanged 回写
@@ -48,6 +50,14 @@ public partial class PriceAiPanel : UserControl
         InitializeComponent();
         _st = st;
         Loaded += (_, _) => Init();
+    }
+
+    /// <summary>独立窗口宿主（单条物价解读弹窗）：抽屉模式下为 null。
+    /// 独立窗口自带标题栏，隐藏面板自带头部，避免出现两条标题。</summary>
+    public void SetOwnerWindow(Window win)
+    {
+        _ownerWin = win;
+        if (win != null && HeadBar != null) HeadBar.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>抽屉里打开时显示「‹ 工具栏」返回键</summary>
@@ -305,22 +315,49 @@ public partial class PriceAiPanel : UserControl
         var q = EdtQuestion.Text.Trim();
         if (q.Length == 0) return;
 
+        var askBuild = (Func<PriceAiAsk>)(() => PriceAiKnowledge.Build(_st, q, _cfg, _history));
+        await RunAskAsync(q, askBuild, null);
+    }
+
+    /// <summary>
+    /// 单条物价的 AI 解读：把该条记录装入 [P1] 证据（并检索 [G]/[J]/[P] 佐证），立即发起解读。
+    /// 模型未配置时会先打开设置页并保留这条待解读请求，保存配置后自动续跑。
+    /// </summary>
+    public void ExplainPrice(DezhouPriceItem item)
+    {
+        if (item == null) return;
+        if (!_ready) Init();
+        var title = $"{item.Code} {item.Name}";
+        if (_ownerWin is PriceAiWindow pw)
+            pw.SetProjectTitle(item.Code, item.Name);
+        _pending = () =>
+        {
+            _pending = null;
+            _ = RunAskAsync($"解读物价项目：{title}",
+                () => PriceAiKnowledge.BuildForPrice(_st, item, _cfg), summary: null);
+        };
         if (!PriceAiSettingsStore.IsReady(_cfg))
         {
             ShowSettings(true);
-            TxtSettingsStatus.Text = "请先填写接口地址与模型名称，保存后即可咨询。";
+            TxtSettingsStatus.Text = "先在 ⚙ 里填好接口地址 / 密钥 / 模型名并保存，保存后会自动解读这条项目。";
             return;
         }
+        _pending();
+    }
 
-        EdtQuestion.Text = "";
-        AddBubble("user", q, null);
+    /// <summary>待续跑的请求（设置保存成功后触发）</summary>
+    private Action _pending;
+
+    private async Task RunAskAsync(string q, Func<PriceAiAsk> build, string summary)
+    {
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
+        AddBubble("user", q, null);
         SetBusy(true, "正在检索本机立项指南与地区落地价…");
 
         try
         {
-            var ask = await Task.Run(() => PriceAiKnowledge.Build(_st, q, _cfg, _history), ct);
+            var ask = await Task.Run(build, ct);
             _lastAsk = ask;
             _evidences = ask.Evidences;
             RefreshEvidence();
@@ -369,7 +406,8 @@ public partial class PriceAiPanel : UserControl
             }
 
             _lastAnswer = reply.Content;
-            var caption = $"依据 {ask.Evidences.Count} 条本机条文 · {_cfg.Model} · {reply.ElapsedMs} ms";
+            var caption = $"依据 {ask.Evidences.Count} 条本机条文 · {_cfg.Model} · {reply.ElapsedMs} ms"
+                      + (string.IsNullOrEmpty(summary) ? "" : " · " + summary);
             if (_cfg.Stream && _streamText != null)
             {
                 // 流式气泡已在屏幕上：补齐正文（防漏最后一字）、改 caption，不再重复加气泡。
@@ -532,6 +570,9 @@ public partial class PriceAiPanel : UserControl
         LoadSettingsToUi();
         TxtSettingsStatus.Text = $"已保存到本机 · {_cfg.Region} · {_cfg.Model} · 密钥 {PriceAiSettingsStore.MaskKey(_cfg.ApiKey)}";
         AddStatus($"配置已更新：{_cfg.Region} / {_cfg.Model}。{(PriceAiKnowledge.LocalPriceAvailable(_cfg.Region) ? "本地区落地价参与检索。" : "本地区落地价未收录，只解读计价规则。")}");
+        var pending = _pending;
+        if (pending != null) ShowSettings(false);
+        pending?.Invoke();
     }
 
     private async void OnTest(object sender, RoutedEventArgs e)
@@ -622,6 +663,34 @@ public partial class PriceAiPanel : UserControl
             $"【诊断模式】本轮从本机资料库检索到 {ask.Evidences.Count} 条证据（指南 {ask.GuideCount} / 解读 {ask.JieduCount} / 落地价 {ask.PriceCount}），"
             + "未向模型发起网络请求。可在下方「查看引用」逐条核对条文原文。",
             ask.Status);
+        EdtQuestion.Text = "";
+    }
+
+    /// <summary>
+    /// 诊断用：单条物价解读的离屏渲染（不调模型）。把 [P1] 自身证据与 [G]/[J] 佐证装配出来，
+    /// 气泡里显示「已命中的证据 + 引用编号」，供截图核对弹窗版式。
+    /// </summary>
+    internal void DiagExplainPrice(DezhouPriceItem item)
+    {
+        Init();
+        MsgList.Children.Clear();
+        var ask = PriceAiKnowledge.BuildForPrice(_st, item, _cfg);
+        _lastAsk = ask;
+        _evidences = ask.Evidences;
+        RefreshEvidence();
+        ShowEvidence(false);
+        AddBubble("user", $"解读物价项目：{item.Code} {item.Name}", null);
+        var lines = new List<string>
+        {
+            $"【诊断模式】已为该条物价装配 {ask.Evidences.Count} 条证据（[P1] 自身 + 指南 {ask.GuideCount} / 解读 {ask.JieduCount} / 落地价 {ask.PriceCount}），未向模型发起网络请求。",
+            "",
+            "本机证据：",
+        };
+        foreach (var e in ask.Evidences.Take(8))
+            lines.Add($"  [{e.Tag}] {e.Source} · {e.Title}");
+        lines.Add("");
+        lines.Add("点「查看引用」可逐条核对条文原文；配置模型后此处显示逐项解读。");
+        AddBubble("assistant", string.Join("\n", lines), ask.Status);
         EdtQuestion.Text = "";
     }
 }

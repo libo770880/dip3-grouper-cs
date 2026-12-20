@@ -59,6 +59,7 @@ public partial class AdminWindow : Window
         var audit = NavAudit.IsChecked == true;
         var mapping = NavMapping.IsChecked == true;
         var data = NavData.IsChecked == true;
+        var health = NavHealth.IsChecked == true;
         var settings = NavSettings.IsChecked == true;
 
         PageOverview.Visibility = Vis(overview);
@@ -69,6 +70,7 @@ public partial class AdminWindow : Window
         PageAudit.Visibility = Vis(audit);
         PageMapping.Visibility = Vis(mapping);
         PageData.Visibility = Vis(data);
+        PageHealth.Visibility = Vis(health);
         PageSettings.Visibility = Vis(settings);
 
         TxtPageTitle.Text = overview ? "概览"
@@ -79,6 +81,7 @@ public partial class AdminWindow : Window
             : audit ? "审计日志"
             : mapping ? "映射与灰码"
             : data ? "数据更新"
+            : health ? "数据体检"
             : "系统设置";
 
         if (overview) PageOverview.EnsureLoaded();
@@ -89,6 +92,7 @@ public partial class AdminWindow : Window
         else if (audit) PageAudit.EnsureLoaded();
         else if (mapping) PageMapping.EnsureLoaded();
         else if (data) PageData.EnsureLoaded();
+        else if (health) PageHealth.EnsureLoaded();
         else PageSettings.EnsureLoaded();
     }
 

@@ -62,6 +62,8 @@
                        Content="☰   审计日志" Checked="OnNav" />
           <RadioButton x:Name="NavData" GroupName="AdminNav" Style="{StaticResource Nav.Side}"
                        Content="⇅   数据更新" Checked="OnNav" />
+          <RadioButton x:Name="NavHealth" GroupName="AdminNav" Style="{StaticResource Nav.Side}"
+                       Content="✚   数据体检" Checked="OnNav" />
           <RadioButton x:Name="NavSettings" GroupName="AdminNav" Style="{StaticResource Nav.Side}"
                        Content="⚙   系统设置" Checked="OnNav" />
         </StackPanel>
@@ -100,6 +102,7 @@
         <admin:AdminVersionView x:Name="PageVersion" Visibility="Collapsed" />
         <admin:AdminAuditView x:Name="PageAudit" Visibility="Collapsed" />
         <admin:AdminDataView x:Name="PageData" Visibility="Collapsed" />
+        <admin:AdminHealthView x:Name="PageHealth" Visibility="Collapsed" />
         <admin:AdminSettingsView x:Name="PageSettings" Visibility="Collapsed" />
       </Grid>
     </Grid>

@@ -332,6 +332,7 @@ public static class Probe
             "mapping" or "映射" => new AdminMappingView(),
             "dezhou" or "物价" => new AdminDezhouView(),
             "data" or "数据更新" => new AdminDataView(),
+            "health" or "数据体检" => new AdminHealthView(),
             "settings" or "设置" => new AdminSettingsView(),
             _ => new AdminOverviewView(),
         };
@@ -344,6 +345,7 @@ public static class Probe
             case AdminMappingView v: v.EnsureLoaded(); break;
             case AdminDezhouView v: v.EnsureLoaded(); break;
             case AdminDataView v: v.EnsureLoaded(); break;
+            case AdminHealthView v: v.EnsureLoaded(); break;
             case AdminSettingsView v: v.EnsureLoaded(); break;
         }
 

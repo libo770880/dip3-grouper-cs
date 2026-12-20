@@ -1,0 +1,144 @@
+<UserControl x:Class="Dip3GrouperApp.Desktop.Views.Admin.AdminHealthView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid Margin="20,16,20,16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <Grid Grid.Row="0" Margin="2,0,0,14">
+      <TextBlock Style="{StaticResource PageTitle}" Text="数据体检" VerticalAlignment="Center" />
+      <TextBlock x:Name="TxtHead" Style="{StaticResource Desc}" VerticalAlignment="Center"
+                 HorizontalAlignment="Right"
+                 Text="看数据完整性、新鲜度与本机私有数据；换电脑时用「本机数据备份 / 迁移」带走设置与维护" />
+    </Grid>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel MaxWidth="1180" HorizontalAlignment="Left">
+
+        <!-- ============ 卡 1：一键体检 ============ -->
+        <Border Style="{StaticResource Card}" Padding="18,16">
+          <StackPanel>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0">
+                <TextBlock Style="{StaticResource SecTitle}" Text="数据体检" />
+                <TextBlock x:Name="TxtSummary" Style="{StaticResource Desc}" Margin="0,4,0,0"
+                           TextWrapping="Wrap" Text="点「开始体检」检查数据文件是否齐全、能否解析、是否过期。" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnRun" Style="{StaticResource Btn.Primary}" Content="开始体检" Click="OnRun" />
+                <Button x:Name="BtnOpenDir" Style="{StaticResource Btn.Ghost}" Content="打开数据目录"
+                        Margin="8,0,0,0" Click="OnOpenDir" />
+              </StackPanel>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+              <Border x:Name="ChipBad" CornerRadius="6" Padding="9,4" Background="{DynamicResource B.Danger}" Visibility="Collapsed">
+                <TextBlock Foreground="{DynamicResource B.White}" FontSize="11.5" FontWeight="Bold">
+                  <Run Text="异常 " /><Run x:Name="TxtBadCount" Text="0" />
+                </TextBlock>
+              </Border>
+              <Border x:Name="ChipWarn" CornerRadius="6" Padding="9,4" Margin="8,0,0,0" Background="{DynamicResource B.Warn}" Visibility="Collapsed">
+                <TextBlock Foreground="{DynamicResource B.White}" FontSize="11.5" FontWeight="Bold">
+                  <Run Text="提醒 " /><Run x:Name="TxtWarnCount" Text="0" />
+                </TextBlock>
+              </Border>
+              <Border x:Name="ChipOk" CornerRadius="6" Padding="9,4" Margin="8,0,0,0" Background="{DynamicResource B.Ok}" Visibility="Collapsed">
+                <TextBlock Foreground="{DynamicResource B.White}" FontSize="11.5" FontWeight="Bold">
+                  <Run Text="正常 " /><Run x:Name="TxtOkCount" Text="0" />
+                </TextBlock>
+              </Border>
+            </StackPanel>
+
+            <DataGrid x:Name="CheckGrid" Style="{StaticResource Dg.ReadOnly}" MinHeight="120" MaxHeight="330"
+                      Margin="0,12,0,0" RowHeight="NaN"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <DataGrid.Columns>
+                <DataGridTemplateColumn Header="状态" Width="64">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="5" Padding="7,2" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <Border.Style>
+                          <Style TargetType="Border">
+                            <Setter Property="Background" Value="{DynamicResource B.Ok}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsWarn}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource B.Warn}" />
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding IsBad}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource B.Danger}" />
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding IsInfo}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource B.Accent}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource B.White}"
+                                   FontSize="11" FontWeight="Bold" />
+                      </Border>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="检查项" Binding="{Binding Label}" Width="210" />
+                <DataGridTemplateColumn Header="结果" Width="*" MinWidth="260">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="0,3">
+                        <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Hint}" FontSize="11" Margin="0,2,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource B.Warn}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+        </Border>
+
+        <!-- ============ 卡 2：本机数据备份 / 迁移 ============ -->
+        <Border Style="{StaticResource Card}" Padding="18,16" Margin="0,14,0,0">
+          <StackPanel>
+            <TextBlock Style="{StaticResource SecTitle}" Text="本机数据备份 / 迁移" />
+            <TextBlock x:Name="TxtBackupHint" Style="{StaticResource Desc}" Margin="0,4,0,8" TextWrapping="Wrap"
+                       Text="这些是本机私有数据（设置 / 主题 / 字号 / 后台口令 / 物价收藏 / 分组历史 / 物价 AI 配置 / 物耗手工维护），换电脑时打成一个包带走。业务数据默认不带（用「数据更新」同步）。" />
+            <ItemsControl x:Name="SpecList">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <CheckBox Style="{StaticResource Cbx}" Margin="0,0,18,6"
+                            IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                            IsEnabled="{Binding CanCheck}"
+                            Content="{Binding Display}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+              <Button x:Name="BtnExport" Style="{StaticResource Btn.Primary}" Content="导出本机数据包…" Click="OnExport" />
+              <Button x:Name="BtnImport" Style="{StaticResource Btn.Ghost}" Content="导入本机数据包…" Margin="8,0,0,0" Click="OnImport" />
+              <Button x:Name="BtnRefresh" Style="{StaticResource Btn.Ghost}" Content="刷新" Margin="8,0,0,0" Click="OnRefresh" />
+              <TextBlock x:Name="TxtBackupStatus" Style="{StaticResource Desc}" Margin="14,0,0,0"
+                         VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
+            </StackPanel>
+
+            <TextBlock Margin="0,10,0,0" FontSize="11" TextWrapping="Wrap" LineHeight="17"
+                       Foreground="{DynamicResource B.Muted}"
+                       Text="导入时先校验包内每个文件的 SHA-256；校验不通过整体放弃、本机数据不改动。导入前会被覆盖的旧文件自动备份到 data/_backup/&lt;时间戳&gt;/，可在「数据更新 → 备份与回滚」里恢复。" />
+          </StackPanel>
+        </Border>
+
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

@@ -165,6 +165,7 @@ internal static class SelfTest
                         case AdminMappingView am: am.EnsureLoaded(); break;
                         case AdminDezhouView adz: adz.EnsureLoaded(); break;
                         case AdminDataView adt: adt.EnsureLoaded(); break;
+                        case AdminHealthView ahv: ahv.EnsureLoaded(); break;
                         case AdminSettingsView asv: asv.EnsureLoaded(); break;
                         // 工具栏 / 物价 AI 靠 Loaded 初始化，离屏构造不会触发，手动走内部诊断入口
                         case ToolPanel tp: tp.DiagRoot(null, null, null); break;
@@ -1378,6 +1379,95 @@ internal static class SelfTest
             finally { win.Close(); }
         });
 
+        // 数据体检 + 本机数据备份 / 迁移：体检覆盖全部数据文件；导出→改动本机→导入还原 →
+        // 旧文件被备份 → 篡改包被整体拒绝（SHA-256 校验）
+        Check("数据体检 + 本机数据备份/迁移（体检项 / 导出导入还原 / 篡改拒绝 / 旧文件自动备份）", d =>
+        {
+            var origRoot = AppPaths.Root;
+            var tmp = Path.Combine(Path.GetTempPath(), "dip3-health-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tmp, "data"));
+                Directory.CreateDirectory(Path.Combine(tmp, "config"));
+                AppPaths.SetRoot(tmp);
+                // 造一份最小业务数据 + 本机私有设置，隔离目录里跑，不碰真实 data/
+                File.WriteAllText(Path.Combine(tmp, "config", "dip3-config.json"),
+                    "{\"bingxiang\":[{\"seq\":1,\"diagCodes\":[\"A09.9\"],\"diagName\":\"测试病种\",\"procCodes\":[\"44.1300x001\"],\"procName\":\"胃镜\"}]}");
+                File.WriteAllText(Path.Combine(tmp, "data", "settings.json"),
+                    "{\"appName\":\"测试医院\",\"theme\":\"azure\",\"loginEnabled\":true,\"adminUser\":\"admin\",\"uiScale\":1.1}");
+                File.WriteAllText(Path.Combine(tmp, "data", "dezhou-favorites.json"),
+                    "{\"updatedAt\":\"2026-12-20T00:00:00Z\",\"items\":[{\"code\":\"013317000010000\",\"name\":\"心脏移植术\"}]}");
+                File.WriteAllText(Path.Combine(tmp, "data", "group-history.json"),
+                    "{\"items\":[{\"time\":\"2026-12-20 12:00\",\"mainDiag\":\"A09.901\"}]}");
+
+                // ① 体检：全部数据文件都有对应检查项；缺文件 → 异常
+                var rep = DataHealth.Run(null);
+                if (rep.Checks.Count < 10) throw new Exception($"体检项只有 {rep.Checks.Count} 条，应为 10 条以上");
+                foreach (var must in new[] { "病种库配置", "立项指南", "德州物价", "国家技术规范", "基本物耗指引", "病理开具指引", "医保编码映射", "综合病组规则", "本机设置" })
+                    if (!rep.Checks.Any(c => c.Label.Contains(must)))
+                        throw new Exception($"体检缺「{must}」检查项");
+                // 隔离目录里立项指南 / 物价 / 规范都不存在 → 应有异常
+                if (rep.Bad == 0) throw new Exception("隔离目录缺了大部分数据文件，体检却没报异常");
+                var missing = rep.Checks.First(c => c.Label.Contains("立项指南"));
+                if (!missing.IsBad) throw new Exception("缺立项指南应判异常");
+
+                // ② 导出本机数据包：默认只带本机私有文件（设置 / 收藏 / 历史）
+                var zipPath = Path.Combine(tmp, "backup.zip");
+                var exp = LocalDataBackup.Export(zipPath);
+                if (!exp.Ok) throw new Exception("导出失败：" + exp.Message);
+                if (exp.FileCount != 3) throw new Exception($"默认导出 {exp.FileCount} 个文件，应为 3（设置/收藏/历史）");
+                foreach (var e in exp.Manifest.Files)
+                    if (!e.Private) throw new Exception($"默认导出不该带业务数据：{e.RelPath}");
+
+                // ③ 改坏本机设置 → 导入还原
+                var settingsPath = Path.Combine(tmp, "data", "settings.json");
+                File.WriteAllText(settingsPath, "{\"appName\":\"被改坏\",\"theme\":\"crimson\",\"uiScale\":1.0}");
+                var prev = LocalDataBackup.InspectPackage(zipPath);
+                if (!prev.Ok || prev.Entries.Count != 3) throw new Exception("InspectPackage 读包结果不对");
+                var imp = LocalDataBackup.Import(zipPath);
+                if (!imp.Ok || imp.Applied.Count != 3) throw new Exception("导入失败：" + imp.Message);
+                if (!File.ReadAllText(settingsPath).Contains("测试医院") || !File.ReadAllText(settingsPath).Contains("\"uiScale\":1.1"))
+                    throw new Exception("导入后设置没还原成本机数据包里的值");
+                if (!Directory.Exists(imp.BackupDir) || Directory.GetFiles(imp.BackupDir, "*", SearchOption.AllDirectories).Length == 0)
+                    throw new Exception("导入前被覆盖的旧文件没有备份到 data/_backup/");
+
+                // ④ 篡改包：改包里 settings.json 的内容（断掉 SHA-256）→ 导入必须整体拒绝、本机不动
+                using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Update))
+                {
+                    var en = zip.GetEntry("files/data/settings.json")!;
+                    en.Delete();
+                    var ne = zip.CreateEntry("files/data/settings.json");
+                    using var sw = new StreamWriter(ne.Open(), Encoding.UTF8);
+                    sw.Write("{\"appName\":\"篡改过的\",\"theme\":\"azure\"}");
+                }
+                var bad = LocalDataBackup.Import(zipPath);
+                if (bad.Ok || bad.Applied.Count != 0) throw new Exception("篡改包不该被导入成功");
+                if (!bad.Message.Contains("校验失败")) throw new Exception("篡改包应提示校验失败：" + bad.Message);
+                if (!File.ReadAllText(settingsPath).Contains("测试医院")) throw new Exception("篡改包导入失败后本机文件不该被改动");
+
+                // ⑤ 白名单之外的路径不进包（防路径穿越）：手写 manifest 指向 ../evil 不生效
+                var evilZip = Path.Combine(tmp, "evil.zip");
+                using (var zip = ZipFile.Open(evilZip, ZipArchiveMode.Create))
+                {
+                    var me = zip.CreateEntry("manifest.json");
+                    using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
+                        sw.Write("{\"generator\":\"Dip3Grouper\",\"version\":1,\"files\":[{\"relPath\":\"../evil.txt\",\"label\":\"evil\",\"sha256\":\"\",\"private\":true}]}");
+                    var ee = zip.CreateEntry("files/../evil.txt");
+                    using var ew = new StreamWriter(ee.Open(), Encoding.UTF8);
+                    ew.Write("evil");
+                }
+                var evil = LocalDataBackup.Import(evilZip);
+                if (evil.Ok || evil.Applied.Count != 0) throw new Exception("白名单外的路径不该被导入");
+
+                d($"体检 {rep.Checks.Count} 项（异常 {rep.Bad} / 提醒 {rep.Warn}）· 导出 {exp.FileCount} 个私有文件 · 导入还原 {imp.Applied.Count} 个 · 旧文件已备份 · 篡改包被拒 · 路径穿越被拒");
+            }
+            finally
+            {
+                AppPaths.SetRoot(origRoot);
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        });
+
         // 物价解读 AI：配置只留本机 / 检索必须命中真实条文 / 协议与密钥不外泄
         Check("物价解读 AI·本机配置往返 / 密钥遮盖 / 私有边界", d =>
         {
@@ -2121,6 +2211,7 @@ internal static class SelfTest
         Ui("后台 · 版本管理", () => new AdminVersionView());
         Ui("后台 · 审计日志", () => new AdminAuditView());
         Ui("后台 · 数据更新", () => new AdminDataView());
+        Ui("后台 · 数据体检", () => new AdminHealthView());
         Ui("后台 · 系统设置", () => new AdminSettingsView());
         Ui("工具栏抽屉（病理 / 物耗 / 物价 AI / 合规自查）", () => new ToolPanel(App.State));
         Ui("物价解读 AI 面板", () => new PriceAiPanel(App.State));

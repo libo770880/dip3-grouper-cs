@@ -1334,6 +1334,14 @@ public partial class MainWindow : Window
 
     private void OnMainKey(object sender, KeyEventArgs e)
     {
+        // Ctrl+K：全局速查（病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗）
+        if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            if (QuickLayer.Visibility == Visibility.Visible) CloseQuick();
+            else OpenQuick();
+            return;
+        }
         if (e.Key == Key.G && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
             e.Handled = true;
@@ -1342,6 +1350,262 @@ public partial class MainWindow : Window
         }
         // 抽屉展开时，Esc 收起 / Ctrl+F 定位检索框（面板内部按键优先处理）
         if (_guideOpen && ToolHost != null && ToolHost.HandleKey(e)) e.Handled = true;
+    }
+
+    // ==================================================================
+    // 全局速查（Ctrl+K）：一个搜索框搜五个本地库，Enter 跳到对应页并定位首行
+    // ==================================================================
+    private List<QuickHit> _quickHits = new();
+    private int _quickIndex = -1;
+
+    /// <summary>诊断/自检用：速查浮层根元素</summary>
+    internal FrameworkElement QuickPanelRoot => QuickPanel;
+    internal bool QuickOpen => QuickLayer.Visibility == Visibility.Visible;
+    internal IReadOnlyList<QuickHit> QuickHits => _quickHits;
+
+    /// <summary>自检用：打开速查并填入关键词（走与输入框同样的渲染路径）</summary>
+    internal void PickQuickForTest(string query)
+    {
+        QuickLayer.Visibility = Visibility.Visible;
+        TxtQuick.Text = query ?? "";
+        RenderQuick(query);
+    }
+
+    /// <summary>自检用：与回车/点击走同一条提交路径</summary>
+    internal void CommitQuickForTest(QuickHit hit) => CommitQuick(hit);
+
+    private void OpenQuick()
+    {
+        QuickLayer.Visibility = Visibility.Visible;
+        TxtQuick.Text = "";
+        TxtQuick.Focus();
+        RenderQuick("");
+    }
+
+    private void CloseQuick()
+    {
+        QuickLayer.Visibility = Visibility.Collapsed;
+        _quickHits = new List<QuickHit>();
+        _quickIndex = -1;
+        QuickList.Children.Clear();
+    }
+
+    private void OnQuickBackdrop(object sender, MouseButtonEventArgs e)
+    {
+        // 只有点到遮罩空白（不是卡片内部）才关闭
+        if (ReferenceEquals(e.OriginalSource, QuickLayer)) CloseQuick();
+    }
+
+    private void OnQuickText(object sender, TextChangedEventArgs e)
+    {
+        if (TxtQuickHint != null)
+            TxtQuickHint.Visibility = string.IsNullOrEmpty(TxtQuick.Text) ? Visibility.Visible : Visibility.Collapsed;
+        RenderQuick(TxtQuick.Text);
+    }
+
+    private void OnQuickKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseQuick();
+        }
+        else if (e.Key == Key.Down)
+        {
+            e.Handled = true;
+            MoveQuick(1);
+        }
+        else if (e.Key == Key.Up)
+        {
+            e.Handled = true;
+            MoveQuick(-1);
+        }
+        else if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitQuick(_quickIndex >= 0 && _quickIndex < _quickHits.Count ? _quickHits[_quickIndex] : null);
+        }
+    }
+
+    private void MoveQuick(int delta)
+    {
+        if (_quickHits.Count == 0) return;
+        var n = _quickHits.Count;
+        _quickIndex = _quickIndex < 0 ? (delta > 0 ? 0 : n - 1) : (_quickIndex + delta + n) % n;
+        HighlightQuick();
+    }
+
+    private void HighlightQuick()
+    {
+        for (var i = 0; i < QuickList.Children.Count; i++)
+        {
+            if (QuickList.Children[i] is not Border b) continue;
+            var on = i == _quickIndex;
+            b.Background = on
+                ? Application.Current?.TryFindResource("B.AccentSoft") as Brush
+                : Brushes.Transparent;
+            b.BorderBrush = on
+                ? Application.Current?.TryFindResource("B.Accent") as Brush
+                : Brushes.Transparent;
+        }
+    }
+
+    private void RenderQuick(string query)
+    {
+        QuickList.Children.Clear();
+        _quickHits = new List<QuickHit>();
+        _quickIndex = -1;
+        var q = (query ?? "").Trim();
+        if (q.Length == 0)
+        {
+            QuickList.Children.Add(new TextBlock
+            {
+                Text = "输入编码、名称或拼音（如 心脏移植 / xzyz / 0133 / 静脉输液 / 纱布），一次搜遍五个库。\n选中某条按 Enter 直接跳到对应页面并定位到它。",
+                FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(8, 14, 8, 14),
+            }.ThFg("B.Faint"));
+            TxtQuickCount.Text = "";
+            return;
+        }
+
+        var res = QuickSearch.Search(App.State, q);
+        _quickHits = res.Hits;
+        if (_quickHits.Count == 0)
+        {
+            QuickList.Children.Add(new TextBlock
+            {
+                Text = $"没有找到「{q}」相关记录（病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗）。\n换个写法，或只输编码前几位 / 拼音首字母试试。",
+                FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(8, 14, 8, 14),
+            }.ThFg("B.Muted"));
+            TxtQuickCount.Text = "0 条";
+            return;
+        }
+
+        var libOrder = new[] { QuickSearch.LibDezhou, QuickSearch.LibLixiang, QuickSearch.LibDisease, QuickSearch.LibGuifan, QuickSearch.LibWuhao };
+        var idx = 0;
+        foreach (var lib in libOrder)
+        {
+            var items = _quickHits.Where(h => h.Lib == lib).ToList();
+            if (items.Count == 0) continue;
+            QuickList.Children.Add(new TextBlock
+            {
+                Text = $"{QuickSearch.LibLabelOf(lib)} · {items.Count}",
+                FontSize = 11, FontWeight = FontWeights.Bold,
+                Margin = new Thickness(8, 8, 8, 4),
+            }.ThFg("B.Muted"));
+            foreach (var h in items)
+            {
+                var hit = h;
+                var card = QuickRow(h, idx);
+                card.Tag = idx;
+                card.MouseLeftButtonUp += (_, _) => CommitQuick(hit);
+                card.Cursor = Cursors.Hand;
+                QuickList.Children.Add(card);
+                idx++;
+            }
+        }
+        _quickIndex = 0;
+        HighlightQuick();
+        TxtQuickCount.Text = $"{_quickHits.Count} 条";
+    }
+
+    /// <summary>速查结果的一行：图标字 + 名称 + 编码/副标题</summary>
+    private Border QuickRow(QuickHit h, int index)
+    {
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new Border
+        {
+            Width = 26, Height = 26, CornerRadius = new CornerRadius(7),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            Child = new TextBlock
+            {
+                Text = h.Icon, FontSize = 12, FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            }.ThFg("B.White"),
+        }.ThBg("B.Accent");
+
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(new TextBlock
+        {
+            Text = h.Title, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        }.ThFg("B.Text"));
+        if (!string.IsNullOrEmpty(h.Sub))
+            texts.Children.Add(new TextBlock
+            {
+                Text = h.Sub, FontSize = 11, Margin = new Thickness(0, 1, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            }.ThFg("B.Muted"));
+
+        var code = new TextBlock
+        {
+            Text = h.Code ?? "", FontSize = 11.5,
+            FontFamily = (FontFamily)FindResource("Font.Mono"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 4, 0),
+        }.ThFg("B.Faint");
+
+        Grid.SetColumn(icon, 0);
+        Grid.SetColumn(texts, 1);
+        Grid.SetColumn(code, 2);
+        g.Children.Add(icon);
+        g.Children.Add(texts);
+        g.Children.Add(code);
+
+        return new Border
+        {
+            Child = g,
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 2),
+            Background = Brushes.Transparent,
+        };
+    }
+
+    /// <summary>回车/点击一条结果：关闭速查，切到对应页并定位</summary>
+    internal void CommitQuick(QuickHit hit)
+    {
+        if (hit == null) return;
+        CloseQuick();
+        NavigateQuick(hit);
+    }
+
+    /// <summary>跳到命中条目所属的页面并定位它（各页面 Locate 会自行切区段 / 填检索词 / 选中首行）</summary>
+    private void NavigateQuick(QuickHit hit)
+    {
+        switch (hit.Lib)
+        {
+            case QuickSearch.LibDisease:
+                NavLib.IsChecked = true;
+                ViewLib.Locate(string.IsNullOrEmpty(hit.Tab) ? "bingxiang" : hit.Tab, hit.Query);
+                break;
+            case QuickSearch.LibLixiang:
+                NavLx.IsChecked = true;
+                ViewLx.Locate(hit.Tab, hit.Title);
+                break;
+            case QuickSearch.LibDezhou:
+                NavDz.IsChecked = true;
+                ViewDz.Locate(string.IsNullOrEmpty(hit.CodeKey) ? hit.Query : hit.CodeKey);
+                break;
+            case QuickSearch.LibGuifan:
+                NavGf.IsChecked = true;
+                ViewGf.Locate(string.IsNullOrEmpty(hit.CodeKey) ? hit.Query : hit.CodeKey);
+                break;
+            case QuickSearch.LibWuhao:
+                // 基本物耗没有独立页：打开右侧工具栏 → 基本物耗指引，并落到「判定」页
+                OpenGuide(false);
+                ToolHost?.OpenTool(ToolPanel.ToolWuhao);
+                ToolHost?.WuhaoForQuick(hit.Query);
+                break;
+        }
     }
 
     /// <summary>侧边竖排标签：点开停在工具栏首页（先看有哪些工具）</summary>

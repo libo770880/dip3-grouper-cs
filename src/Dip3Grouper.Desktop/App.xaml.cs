@@ -466,6 +466,25 @@ public partial class App : Application
             return;
         }
 
+        // 诊断模式：全局速查（Ctrl+K）浮层离屏渲染（--shot-quick <关键词> <输出.png>）
+        if (e.Args.Contains("--shot-quick"))
+        {
+            try
+            {
+                State = new AppState();
+                State.Init(Jiceng);
+                var i = Array.IndexOf(e.Args, "--shot-quick");
+                Console.WriteLine("[shot-quick] " + Bench.ShotQuick(e.Args[i + 1], e.Args[^1]));
+                DiagFinish(0);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[shot-quick] FAIL " + ex.Message);
+                DiagFinish(2);
+            }
+            return;
+        }
+
         // 诊断模式：前台主题选择离屏渲染（--shot-theme <主题id> <输出前缀>，产出 -bar / -panel 两张）
         if (e.Args.Contains("--shot-theme"))
         {

@@ -3912,6 +3912,39 @@ RowHeight="NaN" MinRowHeight="{DynamicResource DgRowHeight}"
   `--probe-main more` 看「更多」菜单多出「界面字号」一行；1000×680 小屏下 120% 实测标题栏导航与
   窗口按钮、数据表均正常显示。**本机 `data/settings.json` 演示后已恢复 `uiScale: 1.0`。**
 
+### 9.57 单条分组历史 + 一键回填 · 全局速查 Ctrl+K（2026-12-20，v1.5.11）
+
+**单条分组历史**（`GroupHistory.cs` → `data/group-history.json`，本机私有、不进数据分发）：
+
+- 每次「开始分组」成功后记一条（时间 / 主诊断 / 其他诊断 / 主手术 / 其他手术 / 年龄 / 出生体重 / 映射开关 /
+  分组结果摘要）；同一病案（字段完全一致）再分组只保留最新一条并提到最前；最多保留 **50 条**。
+- 单条分组页操作区在「填入示例」与「开始分组」之间新增 **「历史 N」** 按钮；点开为右侧浮层抽屉
+  （`SingleGroupView.xaml` 的 `HistoryLayer` / `HistoryDrawer`）：每条卡片显示时间、诊断·手术、
+  分类/其他诊断/年龄等次要字段、分到的病种（或未入组原因），带 **「一键回填」** 与「删除」，
+  抽屉右上角可「清空」（有确认框）。
+- **一键回填**：`FillFromHistory` 把全部录入项填回表单（年龄单位按下拉项找回），收起浮层并立即重新分组；
+  回填后的病案会再次记入历史（同键去重，不会多出一条）。
+- 存储用 `GroupHistoryStore.UseFile(path)` 便于自检在临时目录跑，失败兜底与 `DezhouFavoritesStore` 一致。
+
+**全局速查 Ctrl+K**（Core `QuickSearch.cs` + `MainWindow` 的 `QuickLayer` 浮层）：
+
+- 任意页面按 **Ctrl+K** 打开居中浮层：输入编码 / 名称 / 拼音，**一次搜五个库**——
+  德州物价、立项指南、病种库、项目技术规范、基本物耗（边界结论「不可另收 / 需核对」也带上）；
+  结果按库分组，每库最多 5 条，编码完全命中 / 前缀 / 名称 / 拼音依次排序。
+- 键盘：`↑↓` 选条目、`Enter` 跳转、`Esc` 关闭；也可鼠标点击或点遮罩空白关闭。
+- **跳转即定位**：
+  - 物价 → 切「现行项目」清筛选、按编码检索并选中首行（`DezhouPriceView.Locate`）；
+  - 立项指南 → `Locate(区段, 项目名)`（复用既有定位，自动切区段并选中）；
+  - 病种库 → 切到命中区段、填检索词并选中首行（`DiseaseLibView.Locate`）；
+  - 技术规范 → 清筛选、填编码 / 名称并选中首行（`GuifanView.Locate`）；
+  - 基本物耗 → 打开右侧工具栏「基本物耗指引」并直接判定该耗材（`ToolPanel.WuhaoForQuick`）。
+- 主窗诊断/自检钩子：`PickQuickForTest(query)` / `CommitQuickForTest(hit)` / `QuickHits` / `QuickOpen`。
+
+**验证**：自检新增两条——#20 单条分组历史（去重 / 最新在前 / 上限 50 / 落盘往返 / 回填后表单与结果区）、
+#21 全局速查 Ctrl+K（五库命中：心脏移植 → 物价 4 / 指南 1 / 规范 2，编码直查「心脏移植术」、xzyz 拼音、
+A09.9 → 病种库 4、纱布 → 不可另收；主窗浮层渲染 + 跳转物价页定位）；**135/135 PASS**。
+离屏诊断：`--shot-page sghist:A09.901:44.1300x001`（历史抽屉）、`--shot-quick <关键词> <png>`（速查浮层）。
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、

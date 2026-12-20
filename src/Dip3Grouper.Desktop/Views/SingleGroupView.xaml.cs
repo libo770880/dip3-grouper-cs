@@ -61,6 +61,7 @@ public partial class SingleGroupView : UserControl
         AgeUnit.SelectedIndex = 0;
 
         RenderEmpty();
+        RefreshHistoryCount();
     }
 
     // ==================================================================
@@ -159,6 +160,7 @@ public partial class SingleGroupView : UserControl
             var result = GrouperService.Group(App.State, kase, UseMapping.IsChecked == true, withTrace: true);
             ResultHost.Content = BuildResult(result);
             ResultScroll.ScrollToTop();
+            RecordHistory(payload, result);
         }
         catch (Exception ex)
         {
@@ -169,6 +171,230 @@ public partial class SingleGroupView : UserControl
             BtnGroup.IsEnabled = wasEnabled;
             BtnGroup.Content = "开始分组";
         }
+    }
+
+    // ==================================================================
+    // 分组历史（最近 50 条 · 同一病案去重 · 点一条一键回填）
+    // ==================================================================
+
+    /// <summary>历史浮层是否展开</summary>
+    internal bool HistoryOpen => HistoryLayer.Visibility == Visibility.Visible;
+
+    private void RefreshHistoryCount()
+    {
+        var n = App.State?.GroupHistory?.Count ?? 0;
+        if (TxtHistoryCount != null) TxtHistoryCount.Text = n == 0 ? "还没有记录" : $"最近 {n} 条 · 点一条回填";
+        if (TxtHistoryBtn != null) TxtHistoryBtn.Text = n > 0 ? $"历史 {n}" : "历史";
+    }
+
+    /// <summary>把本次分组记进历史（同一病案只留最新一条），并刷新按钮计数</summary>
+    private void RecordHistory(Dictionary<string, object> payload, GroupResult result)
+    {
+        var store = App.State?.GroupHistory;
+        if (store == null) return;
+        string S(string k) => payload.TryGetValue(k, out var v) ? (v as string ?? "").Trim() : "";
+        store.Add(new GroupHistoryItem
+        {
+            Time = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+            MainDiag = S("mainDiag"),
+            OtherDiags = S("otherDiags"),
+            MainProc = S("mainProc"),
+            OtherProcs = S("otherProcs"),
+            Age = S("age"),
+            AgeUnit = S("ageUnit"),
+            BirthWeight = S("birthWeight"),
+            UseMapping = UseMapping.IsChecked == true,
+            Matched = result?.Matched == true,
+            GroupType = result?.GroupType ?? "",
+            GroupTypeCode = result?.GroupTypeCode ?? "",
+            Seq = result?.Seq,
+            Name = result?.Name ?? "",
+            Reason = result?.Reason ?? "",
+        });
+        RefreshHistoryCount();
+        if (HistoryOpen) RenderHistory();
+    }
+
+    private void OnHistoryToggle(object sender, RoutedEventArgs e)
+    {
+        if (HistoryLayer.Visibility == Visibility.Visible)
+        {
+            HistoryLayer.Visibility = Visibility.Collapsed;
+            return;
+        }
+        RefreshHistoryCount();
+        RenderHistory();
+        HistoryLayer.Visibility = Visibility.Visible;
+    }
+
+    private void OnHistoryClear(object sender, RoutedEventArgs e)
+    {
+        var store = App.State?.GroupHistory;
+        if (store == null || store.Count == 0) return;
+        var ok = MessageBox.Show(Window.GetWindow(this), "确定清空全部单条分组历史？清空后不可恢复。",
+            "清空历史", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        if (ok != MessageBoxResult.OK) return;
+        store.Clear();
+        RefreshHistoryCount();
+        RenderHistory();
+    }
+
+    private void RenderHistory()
+    {
+        var store = App.State?.GroupHistory;
+        if (store == null) return;
+        store.Load();
+        RefreshHistoryCount();
+        HistoryList.Children.Clear();
+        if (store.Items.Count == 0)
+        {
+            HistoryList.Children.Add(new TextBlock
+            {
+                Text = "还没有分组记录。\n填一条病案点「开始分组」，这里会自动记下来。",
+                FontSize = 12, LineHeight = 19, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(6, 14, 6, 0),
+            }.ThFg("B.Faint"));
+            return;
+        }
+        foreach (var it in store.Items.ToList()) HistoryList.Children.Add(HistoryCard(it));
+    }
+
+    /// <summary>一条历史卡片：时间 + 诊断/手术 + 分到的病种 + 回填 / 删除</summary>
+    private UIElement HistoryCard(GroupHistoryItem it)
+    {
+        var sp = new StackPanel();
+        var top = new Grid();
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.Children.Add(new TextBlock
+        {
+            Text = it.Time ?? "",
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+        }.ThFg("B.Faint"));
+        var del = new Button
+        {
+            Content = "删除",
+            Style = (Style)FindResource("Btn.Link"),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "删除这条历史",
+        };
+        del.Click += (_, _) =>
+        {
+            App.State.GroupHistory.Remove(it);
+            RefreshHistoryCount();
+            RenderHistory();
+        };
+        Grid.SetColumn(del, 1);
+        top.Children.Add(del);
+        sp.Children.Add(top);
+
+        sp.Children.Add(new TextBlock
+        {
+            Text = it.Headline,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0),
+        }.ThFg("B.Text"));
+
+        var meta = new List<string>();
+        if ((it.OtherDiags ?? "").Trim().Length > 0) meta.Add("其他诊断 " + it.OtherDiags.Trim());
+        if ((it.OtherProcs ?? "").Trim().Length > 0) meta.Add("其他手术 " + it.OtherProcs.Trim());
+        if ((it.Age ?? "").Trim().Length > 0) meta.Add($"年龄 {it.Age.Trim()}{it.AgeUnit}");
+        if ((it.BirthWeight ?? "").Trim().Length > 0) meta.Add($"体重 {it.BirthWeight.Trim()}克");
+        if (it.UseMapping) meta.Add("已映射");
+        if (meta.Count > 0)
+            sp.Children.Add(new TextBlock
+            {
+                Text = string.Join(" · ", meta),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0),
+            }.ThFg("B.Muted"));
+
+        sp.Children.Add(new TextBlock
+        {
+            Text = it.ResultText,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0),
+        }.ThFg(it.Matched ? "B.Accent" : "B.Warn"));
+
+        var fill = new Button
+        {
+            Content = "一键回填",
+            Style = (Style)FindResource("Btn.Ghost"),
+            Height = 26,
+            MinHeight = 26,
+            FontSize = 11.5,
+            Padding = new Thickness(10, 0, 10, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 7, 0, 0),
+            ToolTip = "把这条病案填回表单并重新分组",
+        };
+        fill.Click += (_, _) => FillFromHistory(it);
+        sp.Children.Add(fill);
+
+        var box = new Border
+        {
+            Child = sp,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(11, 9, 11, 10),
+            Margin = new Thickness(0, 0, 0, 8),
+            Background = Application.Current?.TryFindResource("B.SoftBg") as Brush,
+            BorderBrush = Application.Current?.TryFindResource("B.Border") as Brush,
+        };
+        return box;
+    }
+
+    /// <summary>一键回填：把历史里的全部录入项填回表单，收起浮层并立即重新分组</summary>
+    internal void FillFromHistory(GroupHistoryItem it)
+    {
+        if (it == null) return;
+        DiagMain.Text = it.MainDiag ?? "";
+        DiagOther.Text = it.OtherDiags ?? "";
+        ProcMain.Text = it.MainProc ?? "";
+        ProcOther.Text = it.OtherProcs ?? "";
+        AgeBox.Text = it.Age ?? "";
+        var unit = (it.AgeUnit ?? "").Trim();
+        var idx = AgeUnit.Items.IndexOf(unit);
+        AgeUnit.SelectedIndex = idx >= 0 ? idx : 0;
+        BirthWeight.Text = it.BirthWeight ?? "";
+        UseMapping.IsChecked = it.UseMapping;
+        FormError.Visibility = Visibility.Collapsed;
+        HistoryLayer.Visibility = Visibility.Collapsed;
+        DoGroup();
+    }
+
+    /// <summary>离屏截图诊断（--shot-page sghist）：内存预置两条历史并展开浮层（不落盘）</summary>
+    internal void DiagHistoryForShot()
+    {
+        var store = App.State?.GroupHistory;
+        if (store == null) return;
+        var old = store.Items.ToList();
+        store.Items.Clear();
+        store.Items.Add(new GroupHistoryItem
+        {
+            Time = "2026-12-20 11:58", MainDiag = "I21.900", Age = "67", AgeUnit = "岁",
+            Matched = true, GroupType = "核心病种", Seq = 12, Name = "急性心肌梗死",
+        });
+        store.Items.Add(new GroupHistoryItem
+        {
+            Time = "2026-12-20 11:52", MainDiag = "A09.901", MainProc = "44.1300x001",
+            Age = "45", AgeUnit = "岁", Matched = true, GroupType = "核心病种", Seq = 1, Name = "胃肠炎",
+        });
+        RenderHistory();
+        // 历史浮层的底色是半透明遮罩；离屏截图不跑消息循环时，半透明叠底会让整页发灰。
+        // 截图专用：把遮罩改成透明（仅诊断路径）。
+        HistoryLayer.Background = Brushes.Transparent;
+        HistoryLayer.Visibility = Visibility.Visible;
+        // 还原内存原样，仅为截这一帧
+        store.Items.Clear();
+        store.Items.AddRange(old);
     }
 
     // ==================================================================

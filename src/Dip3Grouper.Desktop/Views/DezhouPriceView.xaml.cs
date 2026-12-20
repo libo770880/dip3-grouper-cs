@@ -511,6 +511,35 @@ public partial class DezhouPriceView : UserControl
         Load(1);
     }
 
+    /// <summary>
+    /// 全局速查（Ctrl+K）跳转定位：切回「现行项目」、按编码或名称检索、选中首行。
+    /// 返回是否命中（无命中时仍停在结果页并保留检索词）。
+    /// </summary>
+    public bool Locate(string query)
+    {
+        EnsureLoaded();
+        if (_view != ViewKind.Live) ApplyView(ViewKind.Live);
+        _back = null;
+        UpdateBackBtn();
+        _doc = ""; _cat = ""; _kind = ""; _ins = ""; _level = ""; _favOnly = false;
+        _building = true;
+        if (DocSel.Items.Count > 0) DocSel.SelectedIndex = 0;
+        if (CatSel.Items.Count > 0) CatSel.SelectedIndex = 0;
+        if (KindSel.Items.Count > 0) KindSel.SelectedIndex = 0;
+        if (InsSel.Items.Count > 0) InsSel.SelectedIndex = 0;
+        if (LevelSel.Items.Count > 0) LevelSel.SelectedIndex = 0;
+        _building = false;
+        DzQuery.Text = (query ?? "").Trim();
+        Load(1);
+        if (DzGrid.Items.Count > 0)
+        {
+            DzGrid.SelectedIndex = 0;
+            DzGrid.ScrollIntoView(DzGrid.Items[0]);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>诊断专用（--shot-page dzlevel:3|2|1|eq[:关键词]）：选定医院级别并检索（核对筛选与列头标注）</summary>
     internal void DiagLevel(string level, string q)
     {

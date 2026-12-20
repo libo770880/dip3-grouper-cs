@@ -264,6 +264,33 @@ public partial class DiseaseLibView : UserControl
     internal void DiagFillFlex() => FlatGrid.FillFlex(Grid, _flex);
 
     /// <summary>
+    /// 全局速查（Ctrl+K）跳转定位：切到指定区段、填检索词、出结果并选中首行。
+    /// 返回是否定位到（区段无行时 false，仍会停在结果页）。
+    /// </summary>
+    public bool Locate(string tab, string query)
+    {
+        EnsureLoaded();
+        var q = (query ?? "").Trim();
+        if (!string.IsNullOrEmpty(tab) && tab != _tab && Diseases.ByTab.ContainsKey(tab))
+        {
+            _tab = tab;
+            _building = true;
+            foreach (var rb in TabsPanel.Children.OfType<RadioButton>())
+                rb.IsChecked = (rb.Tag as string) == _tab;
+            _building = false;
+        }
+        QueryBox.Text = q;
+        Load(1);
+        if (Grid.Items.Count > 0)
+        {
+            Grid.SelectedIndex = 0;
+            Grid.ScrollIntoView(Grid.Items[0]);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 「序号不从 1 开始」不是漏数据：并顶核心病种 / 辅助细分等区段的 seq 承接上游区段
     /// （先期分组占 1–19），本段第一行是 20。不解释一句，用户会以为丢了 19 条。
     /// 起点按区段缓存，翻页不重复整表 Flatten。

@@ -121,6 +121,9 @@ public static class AppPaths
     /// <summary>「本机读过/关掉过哪些消息」的记录（本机私有，不参与数据分发）</summary>
     public static string NoticeReadFile => Path.Combine(DataDir, "notice-read.json");
 
+    /// <summary>单条分组历史（本机私有，不参与数据分发；最多 50 条，去重保存）</summary>
+    public static string GroupHistoryFile => Path.Combine(DataDir, "group-history.json");
+
     /// <summary>应用设置（软件名称 / 主题 / 后台账号口令）</summary>
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
 

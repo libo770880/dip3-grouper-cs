@@ -222,6 +222,29 @@ public partial class GuifanView : UserControl
         Load(1);
     }
 
+    /// <summary>全局速查（Ctrl+K）跳转定位：清筛选、填关键词、选中首行。</summary>
+    public bool Locate(string query)
+    {
+        EnsureLoaded();
+        _debounce.Cancel();
+        _building = true;
+        _cat = ""; _chap = ""; _unit = ""; _mat = "";
+        if (CatSel.Items.Count > 0) CatSel.SelectedIndex = 0;
+        if (ChapSel.Items.Count > 0) ChapSel.SelectedIndex = 0;
+        if (UnitSel.Items.Count > 0) UnitSel.SelectedIndex = 0;
+        if (MatSel.Items.Count > 0) MatSel.SelectedIndex = 0;
+        _building = false;
+        GfQuery.Text = (query ?? "").Trim();
+        Load(1);
+        if (GfGrid.Items.Count > 0)
+        {
+            GfGrid.SelectedIndex = 0;
+            GfGrid.ScrollIntoView(GfGrid.Items[0]);
+            return true;
+        }
+        return false;
+    }
+
     private void OnClear(object sender, RoutedEventArgs e)
     {
         _debounce.Cancel();

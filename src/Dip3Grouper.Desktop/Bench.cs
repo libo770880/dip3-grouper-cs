@@ -162,6 +162,7 @@ internal static class Bench
         FrameworkElement view = seg[0] switch
         {
             "sg" => new SingleGroupView(),      // 单条分组：填入病案并分组（核对结果卡与「分组溯源」）
+            "sghist" => new SingleGroupView(),  // 单条分组 + 展开历史浮层（核对历史卡片与回填按钮）
             "lx" => new LixiangView(),
             "lxsel" => new LixiangView(),      // 价格项目：展开首行详情（核对同款详情卡是否撑宽）
             "lxjiedu" => new LixiangView(),   // 解读辅导（lxjiedu[:关键词[:行号]]，核对详情卡版式与横向滚动）
@@ -246,6 +247,8 @@ internal static class Bench
                 v.DiagGroup(seg.Length >= 2 ? seg[1] : "",
                             seg.Length >= 3 ? seg[2] : null,
                             seg.Length >= 4 ? seg[3] : null);
+                // 历史浮层诊断（--shot-page sghist）：预置两条历史并展开浮层
+                if (seg[0] == "sghist") v.DiagHistoryForShot();
                 break;
             case LixiangView v:
                 v.Prewarm(size.Width, size.Height);
@@ -510,6 +513,27 @@ internal static class Bench
         win.Close();
         return $"scale={s:0.##} selected={win.SelectedScale:0.##} " +
                $"layout={(lt == null ? "identity" : lt.ScaleX.ToString("0.##"))}";
+    }
+
+    /// <summary>
+    /// 全局速查（Ctrl+K）浮层离屏渲染（--shot-quick &lt;关键词&gt; &lt;输出.png&gt;）：
+    /// 在真实 MainWindow 里打开速查并填入关键词，渲染整窗 + 浮层。
+    /// </summary>
+    public static string ShotQuick(string query, string outPath)
+    {
+        var win = new MainWindow();
+        win.PickQuickForTest(query);
+        var root = (FrameworkElement)win.Content;
+        root.Measure(new Size(1300, 870));
+        root.Arrange(new Rect(0, 0, 1300, 870));
+        root.UpdateLayout();
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(1300, 870, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(root);
+        SavePng(bmp, outPath);
+        var n = win.QuickHits.Count;
+        win.Close();
+        return $"'{query}' → {n} 条命中";
     }
 
     private static void SavePng(System.Windows.Media.Imaging.BitmapSource src, string path)

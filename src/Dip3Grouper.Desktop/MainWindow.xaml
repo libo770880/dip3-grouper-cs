@@ -528,6 +528,72 @@
         <local:ToolPanel x:Name="ToolHost" />
       </Border>
     </Grid>
+
+    <!-- ================= 全局速查（Ctrl+K） =================
+         半透明遮罩 + 居中卡片：一个搜索框同时搜 病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗。
+         ↑↓ 选条目、Enter 跳转（自动切到对应页并定位首行）、Esc 关闭。 -->
+    <Grid x:Name="QuickLayer" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" Panel.ZIndex="200"
+          Background="#660f1728" MouseLeftButtonDown="OnQuickBackdrop">
+      <Border x:Name="QuickPanel" Width="680" MaxHeight="560" HorizontalAlignment="Center" VerticalAlignment="Top"
+              Margin="0,86,0,0" CornerRadius="12"
+              Background="{DynamicResource B.Card}"
+              BorderBrush="{DynamicResource B.BorderStrong}" BorderThickness="1">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270"
+                            Color="#0f1728" Opacity="0.30" />
+        </Border.Effect>
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <Border Grid.Row="0" Padding="12,10,12,10"
+                  BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="15"
+                         VerticalAlignment="Center" Margin="4,0,8,0"
+                         Foreground="{DynamicResource B.Muted}" />
+              <Grid Grid.Column="1">
+                <TextBox x:Name="TxtQuick" Style="{StaticResource Tb}" MinHeight="34" FontSize="14"
+                         TextChanged="OnQuickText" PreviewKeyDown="OnQuickKey"
+                         ToolTip="输入编码 / 名称 / 拼音，搜病种库、立项指南、德州物价、技术规范、基本物耗" />
+                <TextBlock x:Name="TxtQuickHint" IsHitTestVisible="False" Margin="11,0,0,0"
+                           VerticalAlignment="Center" FontSize="13.5"
+                           Foreground="{DynamicResource B.Faint}"
+                           Text="输入编码 / 名称 / 拼音，五个库一起搜……" />
+              </Grid>
+              <TextBlock Grid.Column="2" x:Name="TxtQuickCount" FontSize="11" Margin="10,0,4,0"
+                         VerticalAlignment="Center" Foreground="{DynamicResource B.Muted}" />
+            </Grid>
+          </Border>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="8,8,8,6"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="QuickList" />
+          </ScrollViewer>
+
+          <Border Grid.Row="2" Padding="14,7,14,8" Background="{DynamicResource B.SoftBg}"
+                  BorderThickness="0,1,0,0"
+                  BorderBrush="{DynamicResource B.Border}">
+            <Grid>
+              <TextBlock x:Name="TxtQuickFoot" FontSize="11" VerticalAlignment="Center"
+                         Foreground="{DynamicResource B.Muted}"
+                         Text="↑↓ 选择 · Enter 跳转 · Esc 关闭" />
+              <TextBlock x:Name="TxtQuickLibs" FontSize="11" HorizontalAlignment="Right"
+                         VerticalAlignment="Center" Foreground="{DynamicResource B.Faint}"
+                         Text="病种库 · 立项指南 · 德州物价 · 技术规范 · 基本物耗" />
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
       </Grid>
   </Grid>
 </Window>

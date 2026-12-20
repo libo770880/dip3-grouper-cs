@@ -90,11 +90,12 @@
             <CheckBox Grid.Row="6" Grid.Column="1" x:Name="UseMapping" Style="{StaticResource Cbx}"
                       Content="启用诊断映射转换（ICD-10 → 医保编码）" Margin="0,2,0,14" />
 
-            <!-- 操作区：清空 / 填入示例 / 分组 —— 三个按钮同高（32，与输入框一致）、等高对齐 -->
+            <!-- 操作区：清空 / 填入示例 / 历史 / 分组 —— 四个按钮同高（32，与输入框一致）、等高对齐 -->
             <Grid Grid.Row="7" Grid.Column="1">
               <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="88" />
-                <ColumnDefinition Width="104" />
+                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="92" />
+                <ColumnDefinition Width="76" />
                 <ColumnDefinition Width="*" />
               </Grid.ColumnDefinitions>
               <Button Grid.Column="0" x:Name="BtnClear" Style="{StaticResource Btn.Ghost}"
@@ -103,7 +104,12 @@
               <Button Grid.Column="1" x:Name="BtnSample" Style="{StaticResource Btn.Ghost}"
                       Content="填入示例" Height="32" Margin="0,0,8,0" Click="OnFillSample"
                       ToolTip="填入一条能命中核心病种的示例病案并立即分组（A09.901 + 44.1300x001）" />
-              <Button Grid.Column="2" x:Name="BtnGroup" Style="{StaticResource Btn.Primary}"
+              <Button Grid.Column="2" x:Name="BtnHistory" Style="{StaticResource Btn.Ghost}"
+                      Height="32" Margin="0,0,8,0" Click="OnHistoryToggle"
+                      ToolTip="分组历史：最近 50 条，点一条一键回填">
+                <TextBlock x:Name="TxtHistoryBtn" Text="历史" />
+              </Button>
+              <Button Grid.Column="3" x:Name="BtnGroup" Style="{StaticResource Btn.Primary}"
                       Content="开始分组" Height="32" Click="OnGroup" />
             </Grid>
             </Grid>
@@ -127,6 +133,63 @@
             <ContentControl x:Name="ResultHost" HorizontalAlignment="Stretch" />
           </ScrollViewer>
         </DockPanel>
+      </Border>
+
+      <!-- 历史病案抽屉式浮层（覆盖在页面右侧，宽 330）：记录最近 50 条，一键回填 -->
+      <Border x:Name="HistoryLayer" Grid.ColumnSpan="2" Visibility="Collapsed"
+              Panel.ZIndex="20" Background="#330f1728">
+        <Border x:Name="HistoryDrawer" Width="330" HorizontalAlignment="Right"
+                Background="{DynamicResource B.Card}"
+                BorderBrush="{DynamicResource B.Border}" BorderThickness="1,0,0,0">
+          <Border.Effect>
+            <DropShadowEffect BlurRadius="22" ShadowDepth="0" Direction="180"
+                              Color="#0f1728" Opacity="0.18" />
+          </Border.Effect>
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Padding="14,11,10,10" Background="{DynamicResource B.SoftBg}"
+                    BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                  <TextBlock Text="分组历史" FontSize="13.5" FontWeight="Bold"
+                             Foreground="{DynamicResource B.Text}" />
+                  <TextBlock x:Name="TxtHistoryCount" FontSize="11" Margin="0,2,0,0"
+                             Foreground="{DynamicResource B.Muted}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button x:Name="BtnHistoryClear" Style="{StaticResource Btn.Ghost}" Content="清空"
+                          Padding="9,0" Height="24" MinHeight="24" FontSize="11.5"
+                          Click="OnHistoryClear" ToolTip="清空全部历史（不可恢复）" />
+                  <Button x:Name="BtnHistoryClose" Style="{StaticResource Btn.Icon}" Width="24" Height="24"
+                          Margin="6,0,0,0" Click="OnHistoryToggle" ToolTip="收起历史">
+                    <TextBlock Text="✕" FontSize="11" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="8,8,8,8"
+                          HorizontalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="HistoryList" />
+            </ScrollViewer>
+
+            <Border Grid.Row="2" Padding="14,8,14,9" Background="{DynamicResource B.SoftBg}"
+                    BorderBrush="{DynamicResource B.Border}" BorderThickness="0,1,0,0">
+              <TextBlock FontSize="11" TextWrapping="Wrap" LineHeight="17"
+                         Foreground="{DynamicResource B.Muted}"
+                         Text="点一条历史记录可一键回填（含年龄 / 出生体重 / 映射选项）；同一病案重复分组只保留最新一条。" />
+            </Border>
+          </Grid>
+        </Border>
       </Border>
     </Grid>
   </Grid>

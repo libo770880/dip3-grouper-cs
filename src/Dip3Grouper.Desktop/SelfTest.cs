@@ -1237,6 +1237,138 @@ internal static class SelfTest
             d($"解析 {parsed.Count} 行 · 清单 10 条→违规 {rep.Bad}/应减收 {rep.Deduct}/需核对 {rep.Check}/提示 {rep.Info}/通过 {rep.Ok}，涉嫌多收 ¥{rep.Overcharge} · 病理 4 蜡块二级 ¥{p4.Expected}（收 420 多收 40）");
         });
 
+        // 单条分组历史：去重 / 最新在前 / 上限 50 / 落盘往返 / 点历史一键回填并重新分组
+        Check("单条分组历史（去重最新在前 / 上限 50 / 落盘往返 / 一键回填并重新分组）", d =>
+        {
+            var origRoot = AppPaths.Root;
+            var tmp = Path.Combine(Path.GetTempPath(), "dip3-hist-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tmp, "data"));
+                AppPaths.SetRoot(tmp);
+
+                var store = new GroupHistoryStore();
+                store.UseFile(Path.Combine(tmp, "data", "group-history.json"));
+                store.Clear();
+
+                // ① 记两条不同的病案 → 最近的在最前
+                store.Add(new GroupHistoryItem { MainDiag = "A09.901", MainProc = "44.1300x001", Age = "45", AgeUnit = "岁", Matched = true, GroupType = "核心病种", Seq = 7, Name = "胃肠炎" });
+                store.Add(new GroupHistoryItem { MainDiag = "I21.900", Matched = true, GroupType = "核心病种", Seq = 12, Name = "急性心肌梗死" });
+                if (store.Count != 2) throw new Exception($"应有 2 条，实得 {store.Count}");
+                if (store.Items[0].MainDiag != "I21.900") throw new Exception("最近的一条应排在最前");
+
+                // ② 同一病案再记一次 → 不重复，提到最前并更新结果
+                store.Add(new GroupHistoryItem { MainDiag = "A09.901", MainProc = "44.1300x001", Age = "45", AgeUnit = "岁", Matched = true, GroupType = "核心病种", Seq = 9, Name = "胃肠炎（更新）" });
+                if (store.Count != 2) throw new Exception($"重复病案应去重，实得 {store.Count} 条");
+                if (store.Items[0].MainDiag != "A09.901" || store.Items[0].Seq != 9)
+                    throw new Exception("重复病案应提到最前并更新最新结果");
+
+                // ③ 上限 50：超出的截掉最旧
+                for (var i = 0; i < 60; i++)
+                    store.Add(new GroupHistoryItem { MainDiag = $"Z{i:000}.000", Matched = false, Reason = "未入组" });
+                if (store.Count != GroupHistoryStore.MaxItems) throw new Exception($"上限应为 {GroupHistoryStore.MaxItems}，实得 {store.Count}");
+                if (store.Items.Any(x => x.MainDiag == "I21.900")) throw new Exception("超过 50 条后最旧的记录应被截掉");
+
+                // ④ 落盘往返：新实例读回
+                var store2 = new GroupHistoryStore();
+                store2.UseFile(Path.Combine(tmp, "data", "group-history.json"));
+                if (store2.Count != GroupHistoryStore.MaxItems) throw new Exception($"读回 {store2.Count} 条，应为 {GroupHistoryStore.MaxItems}");
+                if (store2.Items[0].MainDiag != "Z059.000") throw new Exception("翻盘后最近一条不是 Z059.000");
+
+                // ⑤ 一键回填：在真实单条分组页里点历史 → 表单被填回并重新分组（结果区不再是空态）
+                store2.Clear();
+                store2.Add(new GroupHistoryItem
+                {
+                    Time = "2026-12-20 11:00", MainDiag = "A09.901", MainProc = "44.1300x001",
+                    Age = "45", AgeUnit = "岁", BirthWeight = "", UseMapping = false,
+                    Matched = true, GroupType = "核心病种", Seq = 1, Name = "胃肠炎",
+                });
+                App.State.GroupHistory.UseFile(Path.Combine(tmp, "data", "group-history.json"));
+                var view = new SingleGroupView();
+                if (view.FindName("BtnHistory") == null) throw new Exception("单条分组页没有「历史」按钮");
+                view.FillFromHistory(App.State.GroupHistory.Items[0]);
+                var dm = (SuggestBox)view.FindName("DiagMain");
+                var pm = (SuggestBox)view.FindName("ProcMain");
+                if (dm.Text != "A09.901" || pm.Text != "44.1300x001")
+                    throw new Exception($"回填后表单不对：主诊断 {dm.Text} / 主手术 {pm.Text}");
+                var host = (ContentControl)view.FindName("ResultHost");
+                if (host.Content == null) throw new Exception("回填后结果区为空");
+
+                d($"去重 / 最新在前 / 上限 50 / 落盘往返 {GroupHistoryStore.MaxItems} 条 / 回填后主诊断 {dm.Text} 主手术 {pm.Text}");
+            }
+            finally
+            {
+                AppPaths.SetRoot(origRoot);
+                App.State.GroupHistory.UseFile(null);
+            }
+        });
+
+        // 全局速查（Ctrl+K）：五个库联合命中；主窗浮层能开、能展示结果、Enter 跳到对应页并定位
+        Check("全局速查 Ctrl+K（五库联合命中 / 编码与拼音 / 浮层渲染 / 跳转定位）", d =>
+        {
+            // ① 引擎：五个库各有一个代表词
+            var r1 = QuickSearch.Search(App.State, "心脏移植");
+            if (r1.Total == 0) throw new Exception("「心脏移植」没有任何命中");
+            if (!r1.Counts.TryGetValue(QuickSearch.LibDezhou, out var dzN) || dzN == 0)
+                throw new Exception("物价库没命中「心脏移植」");
+            if (!r1.Counts.TryGetValue(QuickSearch.LibLixiang, out var lxN) || lxN == 0)
+                throw new Exception("立项指南没命中「心脏移植」");
+            if (!r1.Counts.TryGetValue(QuickSearch.LibGuifan, out var gfN) || gfN == 0)
+                throw new Exception("技术规范没命中「心脏移植」");
+            foreach (var h in r1.Hits)
+                if (h.Title.Length == 0 || h.Lib.Length == 0) throw new Exception("命中条目缺标题或库标识");
+
+            // ② 编码直查：15 位物价编码应精确排在物价命中第一
+            var r2 = QuickSearch.Search(App.State, "013317000010000");
+            var firstDz = r2.Hits.FirstOrDefault(h => h.Lib == QuickSearch.LibDezhou);
+            if (firstDz == null || firstDz.Code != "013317000010000" || firstDz.Title != "心脏移植术")
+                throw new Exception($"编码直查没排到「心脏移植术」：{firstDz?.Title} / {firstDz?.Code}");
+
+            // ③ 拼音：xzyz → 心脏移植（物价 / 指南至少有命中）
+            var r3 = QuickSearch.Search(App.State, "xzyz");
+            if (r3.Hits.All(h => !h.Title.Contains("心脏移植")))
+                throw new Exception($"拼音 xzyz 应命中「心脏移植」：{string.Join(",", r3.Hits.Take(3).Select(h => h.Title))}");
+
+            // ④ 病种库：A09.9 / 胃肠炎 应有病种库命中
+            var r4 = QuickSearch.Search(App.State, "A09.9");
+            if (!r4.Counts.TryGetValue(QuickSearch.LibDisease, out var disN) || disN == 0)
+                throw new Exception("病种库没命中 A09.9");
+
+            // ⑤ 基本物耗：纱布 → 不可另收
+            var r5 = QuickSearch.Search(App.State, "纱布");
+            if (!r5.Counts.TryGetValue(QuickSearch.LibWuhao, out var whN) || whN == 0)
+                throw new Exception("基本物耗没命中「纱布」");
+            var wh = r5.Hits.First(h => h.Lib == QuickSearch.LibWuhao);
+            if (!wh.Sub.Contains("不可另收")) throw new Exception($"纱布应提示不可另收：{wh.Sub}");
+
+            // ⑥ 空查询不崩
+            var r0 = QuickSearch.Search(App.State, "  ");
+            if (r0.Total != 0) throw new Exception("空查询应 0 条");
+
+            // ⑦ 主窗：Ctrl+K → 浮层显示，输入文字后有结果行；CommitQuick 跳到德州物价页并选中首行
+            var win = new MainWindow { Width = 1440, Height = 900 };
+            try
+            {
+                if (win.QuickPanelRoot == null) throw new Exception("主窗口没有速查浮层");
+                win.PickQuickForTest("心脏移植");
+                if (!win.QuickOpen) throw new Exception("PickQuickForTest 后浮层未打开");
+                if (win.QuickHits.Count == 0) throw new Exception("浮层里没有速查结果");
+                var dzHit = win.QuickHits.First(h => h.Lib == QuickSearch.LibDezhou);
+                win.CommitQuickForTest(dzHit);
+                if (win.QuickOpen) throw new Exception("回车跳转后浮层应关闭");
+                if (win.NavDz.IsChecked != true) throw new Exception("跳转后没切到德州物价页");
+                var dzView = win.DzViewForTest;
+                if (dzView == null) throw new Exception("取不到德州物价页实例");
+
+                // 物价页定位：按编码检索后首行即为该编码
+                var found = dzView.Locate(dzHit.Code);
+                if (!found) throw new Exception($"物价页定位 {dzHit.Code} 没命中");
+
+                d($"五库命中：物价 {dzN}/指南 {lxN}/规范 {gfN} · 编码直查 {firstDz.Title} · 拼音 xzyz · 病种库 A09.9→{disN} · 纱布→不可另收 · 主窗浮层与跳转定位正常");
+            }
+            finally { win.Close(); }
+        });
+
         // 物价解读 AI：配置只留本机 / 检索必须命中真实条文 / 协议与密钥不外泄
         Check("物价解读 AI·本机配置往返 / 密钥遮盖 / 私有边界", d =>
         {

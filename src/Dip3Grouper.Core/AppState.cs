@@ -72,6 +72,12 @@ public class AppState
     /// </summary>
     public WuhaoStore Wuhao { get; } = new();
 
+    /// <summary>
+    /// 单条分组历史（data/group-history.json，本机私有、不进数据分发白名单）。
+    /// 最近 50 条、同一病案去重；单条分组页打完一次就记一条，可一键回填。
+    /// </summary>
+    public GroupHistoryStore GroupHistory { get; } = new();
+
     public List<ProcLibItem> ProcLib { get; private set; } = new();
     public ConcurrentDictionary<string, byte[]> Downloads { get; } = new();
 

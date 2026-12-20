@@ -158,6 +158,14 @@ public partial class ToolPanel : UserControl
         Compliance.FocusSearch();
     }
 
+    /// <summary>全局速查跳到基本物耗时：打开工具并直接判一个耗材词（沿用判定页的检索框）</summary>
+    internal void WuhaoForQuick(string query)
+    {
+        Init();
+        ShowWuhao();
+        Wuhao.Diag("judge", (query ?? "").Trim());
+    }
+
     private void OnPickPathology(object sender, RoutedEventArgs e) => ShowGuide();
 
     private void OnPickWuhao(object sender, RoutedEventArgs e) => ShowWuhao();

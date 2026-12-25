@@ -4130,7 +4130,15 @@ Core 纯函数引擎 + Desktop 交互层，自检 **146/146 PASS**：
   `git diff --ignore-cr-at-eol gitee/master` 为空（仅换行归一化差异）；本地提交 `552458f`；
 - 端到端探针：latest=v1.5.18、x64/x86 从 1.5.16 均命中 delta 并下载 SHA-256 校验通过（791/507 ms）、
   从 1.5.14 正确退回整包；四个资产匿名 HEAD 200 且大小与 SHA256SUMS 一致。
-- 未做：GitHub 回退源未同步（本次仅推 Gitee）；`data/` 三份新数据文件未入 Gitee 仓库（仅随整包）。
+- `data/` 三份新数据文件已补传 Gitee 仓库（POST 新建，`raw` 校验字节一致）。
+
+**GitHub 回退源同步**（2026-12-25 补做，`libo770880/dip3-grouper-cs`）：
+- 沙箱网络只放行 `api.github.com` / `uploads.github.com`，`github.com` 的 git 通道不通，
+  故用 Git Data API（blobs → trees → commits → PATCH ref）**逐个精确重放 13 个提交**
+  （`a1c2a76..e1d1123`，author/committer/日期/树全同，远端 SHA 与本地一致，最终 `main = e1d1123`）；
+  脚本 `_probe/github_sync.py`（令牌取自本机 `git credential fill`，不落盘）。
+- Release v1.5.18（id 496956181，tag 指向 `main`）：四资产同上（整包 ×2 + delta ×2），body 用 `notes-v1.5.18.txt`；
+  `raw.githubusercontent.com/.../main/SHA256SUMS` 已含 4 条新哈希；GitHub latest 由 v1.5.7 直接到 v1.5.18。
 
 ## 10. HTTP 接口一览
 

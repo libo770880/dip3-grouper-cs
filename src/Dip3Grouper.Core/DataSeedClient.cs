@@ -14,7 +14,8 @@ namespace Dip3Grouper;
 /// <b>只补本机缺失</b>的白名单数据文件，已有文件一律不覆盖，设置 / 收藏 / 审计 / 物价 AI 配置永不触碰。</para>
 ///
 /// <para><b>来源与校验：</b>Gitee 仓库 contents 接口（主，base64 包装，1 MB 以上的
-/// <c>drug-catalog.json</c> 也能取；Gitee raw 对该文件返回 451）→ GitHub 仓库 raw（备）。
+/// <c>drug-catalog.json</c> 也能取；Gitee raw 对该文件返回 451）→ GitHub 仓库 contents 接口（备一，
+/// base64 包装，<c>raw.githubusercontent.com</c> 在部分网络不可达时仍可用）→ GitHub 仓库 raw（备二）。
 /// 每个文件都要对上仓库 <c>SHA256SUMS</c> 里的哈希与字节数（条目名即相对路径，
 /// 如 <c>data/drug-catalog.json</c>）才落盘；对不上就拒收。</para>
 /// </summary>
@@ -23,11 +24,20 @@ public static class DataSeedClient
     /// <summary>Gitee 仓库 contents API 前缀（主源；返回 JSON + base64 content，1 MB 以上文件也能取）</summary>
     public const string GiteeContents = "https://gitee.com/api/v5/repos/libo1233212/dip3-grouper-cs/contents/";
 
-    /// <summary>GitHub 仓库 raw 前缀（备源）</summary>
+    /// <summary>GitHub 仓库 contents API 前缀（备源一；同为 JSON + base64 content）</summary>
+    public const string GitHubContents = "https://api.github.com/repos/libo770880/dip3-grouper-cs/contents/";
+
+    /// <summary>GitHub 仓库 raw 前缀（备源二）</summary>
     public const string GitHubRaw = "https://raw.githubusercontent.com/libo770880/dip3-grouper-cs/main/";
 
     public const string GitHubSumsUrl = GitHubRaw + "SHA256SUMS";
+    public const string GitHubSumsApiUrl = GitHubContents + "SHA256SUMS?ref=main";
     public const string GiteeSumsUrl = "https://gitee.com/libo1233212/dip3-grouper-cs/raw/master/SHA256SUMS";
+
+    /// <summary>该地址返回的是 contents API 的 JSON（而不是文件原始字节）</summary>
+    public static bool IsContentsApi(string url)
+        => url.StartsWith(GiteeContents, StringComparison.Ordinal) ||
+           url.StartsWith(GitHubContents, StringComparison.Ordinal);
 
     /// <summary>本机缺失（不存在或为空文件）的可分发数据文件</summary>
     public static List<DataFileSpec> Missing()
@@ -41,16 +51,17 @@ public static class DataSeedClient
         return list;
     }
 
-    /// <summary>某个数据文件的下载地址（先 Gitee contents API，后 GitHub raw）</summary>
+    /// <summary>某个数据文件的下载地址（先 Gitee contents API，再 GitHub contents API，末 GitHub raw）</summary>
     public static IEnumerable<string> Sources(string relPath)
     {
         yield return GiteeContents + relPath + "?ref=master";
+        yield return GitHubContents + relPath + "?ref=main";
         yield return GitHubRaw + relPath;
     }
 
     /// <summary>
-    /// 把 Gitee contents 接口返回的 JSON（<c>{encoding:"base64", content:"..."}</c>）解成文件字节；
-    /// 格式不对不是文件都返回 null。
+    /// 把 contents 接口（Gitee / GitHub）返回的 JSON（<c>{encoding:"base64", content:"..."}</c>）
+    /// 解成文件字节；格式不对不是文件都返回 null。
     /// </summary>
     public static byte[] TryDecodeGiteeContent(string json)
     {
@@ -78,17 +89,24 @@ public static class DataSeedClient
         => bytes is { Length: > 0 } && expected is { Length: 64 } &&
            Convert.ToHexString(SHA256.HashData(bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>合并两个源的校验清单（任一源尚未同步新条目时，另一源仍可补齐）</summary>
+    /// <summary>合并三个源的校验清单（任一源尚未同步新条目或暂时不可达时，另一源仍可补齐）</summary>
     private static async Task<Dictionary<string, PortableUpdate.Checksum>> FetchSumsAsync(HttpClient http, CancellationToken ct)
     {
         var merged = new Dictionary<string, PortableUpdate.Checksum>(StringComparer.OrdinalIgnoreCase);
-        foreach (var url in new[] { GiteeSumsUrl, GitHubSumsUrl })
+        foreach (var url in new[] { GiteeSumsUrl, GitHubSumsUrl, GitHubSumsApiUrl })
         {
             try
             {
                 using var resp = await http.GetAsync(url, ct);
                 if (!resp.IsSuccessStatusCode) continue;
-                foreach (var kv in PortableUpdate.ParseChecksums(await resp.Content.ReadAsStringAsync(ct)))
+                var body = await resp.Content.ReadAsStringAsync(ct);
+                if (IsContentsApi(url))
+                {
+                    var rawBytes = TryDecodeGiteeContent(body);
+                    if (rawBytes == null) continue;
+                    body = Encoding.UTF8.GetString(rawBytes);
+                }
+                foreach (var kv in PortableUpdate.ParseChecksums(body))
                     merged.TryAdd(kv.Key, kv.Value);
             }
             catch
@@ -152,7 +170,7 @@ public static class DataSeedClient
                         using var resp = await http.GetAsync(url, ct);
                         if (!resp.IsSuccessStatusCode) { last = "HTTP " + (int)resp.StatusCode; continue; }
                         var body = await resp.Content.ReadAsByteArrayAsync(ct);
-                        var data = url.StartsWith(GiteeContents, StringComparison.Ordinal)
+                        var data = IsContentsApi(url)
                             ? TryDecodeGiteeContent(Encoding.UTF8.GetString(body))
                             : body;
                         if (ShaMatches(data, sum.Sha256) && data.Length == sum.Size)

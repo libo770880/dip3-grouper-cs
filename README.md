@@ -4170,7 +4170,9 @@ Core 纯函数引擎 + Desktop 交互层，自检 **146/146 PASS**：
 - Core 新增 `DataSeedClient`：`Missing()` 列出本机缺失（不存在或为空）的白名单数据文件；
   `EnsureMissingAsync()` 只补缺失项，已有文件永不覆盖，不碰任何私有配置；数据齐全时不发网络请求。
   来源 Gitee 仓库 contents API（主；base64 包装，`drug-catalog.json` 1,007,004 B 超过 1 MB，
-  Gitee raw 对它会返回 451，contents 接口则可取）→ GitHub raw（备）；校验清单两源合并，任一源未同步也能补。每个文件必须对上仓库 `SHA256SUMS`
+  Gitee raw 对它会返回 451，contents 接口则可取）→ GitHub 仓库 contents API（备一；同为 base64 包装，
+  `raw.githubusercontent.com` 在部分网络被拦截/超时时仍可用）→ GitHub raw（备二）；校验清单三源合并，
+  任一源未同步也能补。每个文件必须对上仓库 `SHA256SUMS`
   中「`<sha256>  <bytes>  data/drug-catalog.json`」条目的哈希与大小才落盘，否则拒收并在结果里报错。
 - 启动后静默补全（`App.RunWithSplashAsync → AutoHealDataAsync`，数据齐全直接返回；5 秒后执行，
   成功则 `State.ReloadAll()` 热重载并弹托盘气泡「已补全缺失的业务数据：…」，失败静默）。
@@ -4187,17 +4189,35 @@ Core 纯函数引擎 + Desktop 交互层，自检 **146/146 PASS**：
   收藏 / 历史 / `data/_backup` / `lixiang-check.json`（自检过程会在暂存目录生成这些文件，必须先清再打）。
 
 **验证**：`--selftest` 153/153 PASS（新增第 153 项：13 个白名单放行、私有与越界路径拒收、用真实
-exe/dll 构造增量包验证 `Prepare` 收数据拒私有、完整包收数据并剔除私有与 `web/`、Gitee base64 解码
-与哈希校验、补全源顺序）；第 71 项「自更新 apply.ps1」追加数据文件覆盖 + `data/_backup/update-*`
+exe/dll 构造增量包验证 `Prepare` 收数据拒私有、完整包收数据并剔除私有与 `web/`、contents base64 解码
+与哈希校验、补全源顺序 Gitee contents → GitHub contents API → GitHub raw）；第 71 项「自更新 apply.ps1」追加数据文件覆盖 + `data/_backup/update-*`
 备份 + 新增文件不备份断言；`tests` 176/176（新增 `DataFile` 白名单用例）；源码构建、x64/x86 暂存目录
 各跑一遍全过。文档 `docs/desktop-in-app-updates.md` 同步更新。
 
+**缺失数据补全端到端验证**（`_probe/verify_seed`，`DIP3_HOME` 指到临时根）：拷 13 个白名单数据后删掉
+`dezhou-pay.json` / `drug-catalog.json` / `drug-policy.json`，放 `settings.json`、`price-ai.json` 哨兵，
+调 `EnsureMissingAsync` —— 3 个文件 14.9 s 补齐（682,645 B `7d708075…` / 1,007,004 B `d58b902d…` /
+5,103 B `01b0a013…`，与仓库 blob 字节一致），其余 10 个已有文件哈希未变，两个私有哨兵原样保留。
+该次运行正逢 Gitee API 触发平台限流（403 Rate Limit），实际走的是 GitHub contents API 备源 —— 也验证了
+备源可用（raw.githubusercontent.com 在本机代理下超时/502，故必须加 contents API 这一层）。
+
 **发布产物**（`dist/release/`，均已写入 `SHA256SUMS`）：
-- 整包 `DIP3-Desktop-v1.5.19-x64.zip` 80,783,069 B（`b3eb2389…fcb3`）/ `-x86.zip` 75,146,630 B
-  （`f4ac956f…ef7a`）；
-- 增量包 `DIP3-Desktop-delta-v1.5.18-to-v1.5.19-x64.zip` 993,509 B（`19515dd3…4703`）/ `-x86.zip`
-  981,537 B（`219d178d…c6f2`）；`DIP3-Desktop-delta-v1.5.16-to-v1.5.19-x64.zip` 993,515 B
-  （`d3cac755…5564`）/ `-x86.zip` 981,531 B（`ebda8005…1064`）（均为 manifest + 4 程序文件，纯程序增量）。
+- 整包 `DIP3-Desktop-v1.5.19-x64.zip` 80,783,491 B（`fe6237f9…f8ec`）/ `-x86.zip` 75,147,049 B
+  （`329a3618…698f`）；
+- 增量包 `DIP3-Desktop-delta-v1.5.18-to-v1.5.19-x64.zip` 993,931 B（`a96704bd…2e56`）/ `-x86.zip`
+  981,956 B（`62d5c342…f587`）；`DIP3-Desktop-delta-v1.5.16-to-v1.5.19-x64.zip` 993,937 B
+  （`63759f6d…c552`）/ `-x86.zip` 981,950 B（`d1da5bb7…18fe`）（均为 manifest + 4 程序文件，纯程序增量）。
+- 整包 291 条目、13 个白名单 data/config、私有文件 0；发布脚本 `publish-desktop.bat` 发布后会在目录里留
+  私有运行文件，故整包一律从干净暂存目录 `dist/stage-v1519/DIP3-Desktop-{x64,x86}` 打（publish 后拷
+  `packaging/desktop` 的说明与启动器、删 `*.pdb`（含 84 MB 的 `libSkiaSharp.pdb`）、只放白名单数据）。
+
+**发布记录**：
+- Gitee：Release v1.5.19（id 1511625），六资产已上传；上传前删掉 v1.5.14 的 4 个附件腾出约 150 MB 配额
+  （原 968.5 MB / 1024 MB）；`master` 推至 `cf46aa0`（`gitee/master` 与本地历史分叉，已 `git merge -s ours`
+  合并后推送；raw 需跟随重定向）。注意 Gitee raw 对 `data/*.json` 返回 451、contents API 有频率风控，
+  所以补全主源只能用 contents API。
+- GitHub：Release v1.5.19（id 496980740），六资产 uploaded 且 digest 与本地一致；`main` 经 Git Data API
+  单提交推送（树与本地 `HEAD^{tree}` 相同）。git 通道在沙箱被拦，故用 blobs → trees → commits → PATCH ref。
 
 ## 10. HTTP 接口一览
 

@@ -6881,15 +6881,21 @@ internal static class SelfTest
                 Dip3Grouper.DataSeedClient.ShaMatches(null, hash))
                 throw new Exception("补全文件的哈希校验逻辑不对");
             if (!Dip3Grouper.DataSeedClient.GitHubRaw.Contains("libo770880/dip3-grouper-cs") ||
+                !Dip3Grouper.DataSeedClient.GitHubContents.Contains("api.github.com/repos/libo770880/dip3-grouper-cs/contents/") ||
                 !Dip3Grouper.DataSeedClient.GiteeContents.Contains("libo1233212/dip3-grouper-cs/contents/"))
                 throw new Exception("补全源地址写错");
+            if (!Dip3Grouper.DataSeedClient.IsContentsApi(Dip3Grouper.DataSeedClient.GiteeContents + "x") ||
+                !Dip3Grouper.DataSeedClient.IsContentsApi(Dip3Grouper.DataSeedClient.GitHubContents + "x") ||
+                Dip3Grouper.DataSeedClient.IsContentsApi(Dip3Grouper.DataSeedClient.GitHubRaw + "x"))
+                throw new Exception("contents API 与 raw 地址判定不对（raw 不能被当成 JSON 解码）");
             var srcs = Dip3Grouper.DataSeedClient.Sources("data/drug-catalog.json").ToList();
-            if (srcs.Count != 2 ||
+            if (srcs.Count != 3 ||
                 !srcs[0].Contains("/contents/data/drug-catalog.json?ref=master") ||
-                !srcs[1].EndsWith("raw.githubusercontent.com/libo770880/dip3-grouper-cs/main/data/drug-catalog.json"))
-                throw new Exception("补全源顺序不对（应先 Gitee contents 后 GitHub raw）：" + string.Join(" | ", srcs));
+                !srcs[1].StartsWith("https://api.github.com/repos/libo770880/dip3-grouper-cs/contents/data/drug-catalog.json?ref=main") ||
+                !srcs[2].EndsWith("raw.githubusercontent.com/libo770880/dip3-grouper-cs/main/data/drug-catalog.json"))
+                throw new Exception("补全源顺序不对（应 Gitee contents → GitHub contents API → GitHub raw）：" + string.Join(" | ", srcs));
 
-            d($"{DataCatalog.Specs.Count} 个白名单数据文件放行 · 私有/越界路径拒收 · 增量包收数据拒私有 · 完整包收数据剔私有与 web/ · Gitee base64 解码与哈希校验正常");
+            d($"{DataCatalog.Specs.Count} 个白名单数据文件放行 · 私有/越界路径拒收 · 增量包收数据拒私有 · 完整包收数据剔私有与 web/ · contents base64 解码与哈希校验正常");
         });
 
         // ================= 汇总 =================

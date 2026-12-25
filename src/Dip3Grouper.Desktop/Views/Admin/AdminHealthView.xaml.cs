@@ -112,6 +112,50 @@ public partial class AdminHealthView : UserControl
         }
     }
 
+    /// <summary>
+    /// 补全缺失的业务数据文件：只处理本机不存在的白名单文件（启动后也会自动静默跑一次），
+    /// 逐个对官方仓库 SHA256SUMS 校验；已有文件与私有配置一律不动。
+    /// </summary>
+    private async void OnSeed(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var missing = DataSeedClient.Missing();
+        if (missing.Count == 0)
+        {
+            TxtSummary.Text = "业务数据文件齐全，没有需要补全的。";
+            return;
+        }
+        var labels = string.Join("、", missing.Select(m => m.Label));
+        if (MessageBox.Show(Window.GetWindow(this),
+                $"发现 {missing.Count} 个缺失的数据文件：{labels}。\n\n从官方仓库下载并按 SHA-256 校验后补全？",
+                "补全缺失数据", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        _busy = true;
+        BtnRun.IsEnabled = false;
+        BtnSeed.IsEnabled = false;
+        string msg;
+        try
+        {
+            TxtSummary.Text = "正在从官方仓库补全缺失数据…";
+            var res = await DataSeedClient.EnsureMissingAsync((_, s) => Dispatcher.Invoke(() => TxtSummary.Text = s));
+            if (res.Ok && res.Applied.Count > 0) App.State.ReloadAll();
+            msg = res.Message;
+        }
+        catch (Exception ex)
+        {
+            msg = "补全失败：" + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            BtnRun.IsEnabled = true;
+            BtnSeed.IsEnabled = true;
+        }
+        OnRun(null, null);
+        TxtSummary.Text = msg;
+    }
+
     private void OnOpenDir(object sender, RoutedEventArgs e)
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe", AppPaths.Root) { UseShellExecute = true }); }

@@ -32,6 +32,9 @@
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="BtnRun" Style="{StaticResource Btn.Primary}" Content="开始体检" Click="OnRun" />
+                <Button x:Name="BtnSeed" Style="{StaticResource Btn.Ghost}" Content="补全缺失数据"
+                        Margin="8,0,0,0" Click="OnSeed"
+                        ToolTip="从官方仓库（Gitee 主源 / GitHub 备源）补全本机缺失的业务数据文件；按 SHA256SUMS 校验，只补缺失、不覆盖已有文件" />
                 <Button x:Name="BtnOpenDir" Style="{StaticResource Btn.Ghost}" Content="打开数据目录"
                         Margin="8,0,0,0" Click="OnOpenDir" />
               </StackPanel>

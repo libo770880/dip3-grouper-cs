@@ -4140,6 +4140,65 @@ Core 纯函数引擎 + Desktop 交互层，自检 **146/146 PASS**：
 - Release v1.5.18（id 496956181，tag 指向 `main`）：四资产同上（整包 ×2 + delta ×2），body 用 `notes-v1.5.18.txt`；
   `raw.githubusercontent.com/.../main/SHA256SUMS` 已含 4 条新哈希；GitHub latest 由 v1.5.7 直接到 v1.5.18。
 
+### 9.65 在线更新携带数据目录 + 缺失业务数据自动补全（2026-12-25，v1.5.19）
+
+用户反馈「更新数据目录一同做进去，只是 AI 的 API 不用」：v1.5.18 起业务数据已进 `DataCatalog` 白名单，
+但程序自更新（Gitee/GitHub Release）走的是另一条通道 —— `PortableUpdate` 只认程序文件，
+`pack-desktop-delta.ps1` 也只打程序文件，**增量包只有 4 个 dll/exe**。结果：从 v1.5.16/1.5.17 用增量包
+升到 v1.5.18 的客户端程序是新的，`data/` 下却没有 `dezhou-pay.json` / `drug-catalog.json` /
+`drug-policy.json`，「医保药品」页为空、物价页支付列全是「目录未收录」。本次把数据目录接进自更新，
+并给已经缺数据的老客户端加了自动补全。自检 **153/153 PASS**，单元测试 **176/176**。
+
+**一、更新包携带数据目录（新版本起）**
+
+- `PortableUpdate.DataFile(path)` / `UpdateFile(path)`：更新包允许的条目 = 程序文件（根目录 / `zh-Hans`
+  卫星程序集）+ `DataCatalog.Specs` 白名单里的 13 个数据文件（`config/dip3-config.json` 与 12 个
+  `data/*.json`）。`settings.json` / 收藏 / `audit-log.json` / `price-ai.json`（物价解读 AI 的模型地址与
+  API Key）等私有文件与 `web/`、任意未知文件一律不是合法条目 —— 增量包遇到直接报错拒收，整包跳过不装。
+- `PortableUpdate.Prepare`：完整包与增量包都会把白名单数据文件解到 stage 并写进安装清单；增量包的
+  `DIP3-delta-manifest.json` **仍只列程序文件**（用户可能改过业务数据，且要保证旧客户端能读旧格式）。
+- `PortableUpdate.ps1`：覆盖 `data\` / `config\` 文件前，先把旧文件另存到 `data\_backup\update-<时间>\`
+  （与「数据更新」的备份同一位置，后台数据更新页可一键回滚）；新增文件不产生备份。
+- `tools/pack-desktop-delta.ps1`：白名单内「有变化或在基线里不存在」的数据文件自动进增量包；
+  `-ProgramOnly` 生成纯程序增量包（给 v1.5.18 及更早客户端消费的跨版本包必须用它，因为旧更新器
+  遇到非程序条目会直接拒绝）。
+- `UpdateChecker`：更新确认框文案改为「保留本机设置、收藏与私有数据；随包下发的业务数据以新版为准，
+  旧文件自动备份到 data\_backup」；进度文案「准备更新文件」。
+
+**二、老客户端缺失数据自动补全（v1.5.16/17 升上来的机器）**
+
+- Core 新增 `DataSeedClient`：`Missing()` 列出本机缺失（不存在或为空）的白名单数据文件；
+  `EnsureMissingAsync()` 只补缺失项，已有文件永不覆盖，不碰任何私有配置；数据齐全时不发网络请求。
+  来源 Gitee 仓库 contents API（主；base64 包装，`drug-catalog.json` 1,007,004 B 超过 1 MB，
+  Gitee raw 对它会返回 451，contents 接口则可取）→ GitHub raw（备）；校验清单两源合并，任一源未同步也能补。每个文件必须对上仓库 `SHA256SUMS`
+  中「`<sha256>  <bytes>  data/drug-catalog.json`」条目的哈希与大小才落盘，否则拒收并在结果里报错。
+- 启动后静默补全（`App.RunWithSplashAsync → AutoHealDataAsync`，数据齐全直接返回；5 秒后执行，
+  成功则 `State.ReloadAll()` 热重载并弹托盘气泡「已补全缺失的业务数据：…」，失败静默）。
+- 后台「数据体检」页工具栏新增「补全缺失数据」按钮（手动触发，逐文件进度、确认框列出缺失清单、
+  完成后自动重跑体检）；`DataHealth` 中支付目录 / 药品目录缺失的提示同步改为指向该入口。
+- `SHA256SUMS` 追加 13 个白名单数据文件的哈希 / 字节数 / 相对路径条目（`PortableUpdate.ParseChecksums`
+  直接兼容；旧的失败包附件条目查找不受影响），由补全流程与后续版本共用。
+
+**三、打包修正**
+
+- 完整包顶层目录统一为 `DIP3-Desktop-x64` / `DIP3-Desktop-x86`（v1.5.18 的 x64 整包顶层误为
+  `DIP3-Desktop`，`Prepare` 认不出程序目录，整包更新会直接失败）；整包从干净暂存目录打：
+  程序文件 + `config/dip3-config.json` + 12 个白名单 `data/*.json`，不含 `settings.json` / 审计 /
+  收藏 / 历史 / `data/_backup` / `lixiang-check.json`（自检过程会在暂存目录生成这些文件，必须先清再打）。
+
+**验证**：`--selftest` 153/153 PASS（新增第 153 项：13 个白名单放行、私有与越界路径拒收、用真实
+exe/dll 构造增量包验证 `Prepare` 收数据拒私有、完整包收数据并剔除私有与 `web/`、Gitee base64 解码
+与哈希校验、补全源顺序）；第 71 项「自更新 apply.ps1」追加数据文件覆盖 + `data/_backup/update-*`
+备份 + 新增文件不备份断言；`tests` 176/176（新增 `DataFile` 白名单用例）；源码构建、x64/x86 暂存目录
+各跑一遍全过。文档 `docs/desktop-in-app-updates.md` 同步更新。
+
+**发布产物**（`dist/release/`，均已写入 `SHA256SUMS`）：
+- 整包 `DIP3-Desktop-v1.5.19-x64.zip` 80,783,069 B（`b3eb2389…fcb3`）/ `-x86.zip` 75,146,630 B
+  （`f4ac956f…ef7a`）；
+- 增量包 `DIP3-Desktop-delta-v1.5.18-to-v1.5.19-x64.zip` 993,509 B（`19515dd3…4703`）/ `-x86.zip`
+  981,537 B（`219d178d…c6f2`）；`DIP3-Desktop-delta-v1.5.16-to-v1.5.19-x64.zip` 993,515 B
+  （`d3cac755…5564`）/ `-x86.zip` 981,531 B（`ebda8005…1064`）（均为 manifest + 4 程序文件，纯程序增量）。
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、

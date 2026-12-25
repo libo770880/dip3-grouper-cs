@@ -230,10 +230,11 @@ internal static class UpdateChecker
     private static async Task<bool> InstallAsync(Window owner, ReleaseInfo rel, PortableUpdate.Asset asset, string app,
         string source, string page)
     {
-        var mode = asset.Incremental ? "增量包" : "完整程序包";
+        var mode = asset.Incremental ? "增量包" : "完整更新包";
         var notes = rel.Notes.Length > 500 ? rel.Notes[..500] + "…" : rel.Notes;
         if (MessageBox.Show(owner, $"发现新版本 {rel.Tag}（当前 v{CurrentVersion}）。\n\n{notes}\n\n" +
-            $"是否下载{mode}（{DataCatalog.SizeText(asset.Size)}）？更新保留本地数据、设置和收藏。",
+            $"是否下载{mode}（{DataCatalog.SizeText(asset.Size)}）？更新会保留本机设置、收藏与私有数据；" +
+            "随包下发的业务数据（物价 / 医保支付目录 / 药品目录等）以新版为准，旧文件自动备份到 data\\_backup。",
             "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No) != MessageBoxResult.Yes)
             return true;
 
@@ -257,7 +258,7 @@ internal static class UpdateChecker
             download.DefaultRequestHeaders.UserAgent.ParseAdd("DIP3-Desktop-Updater/" + CurrentVersion);
             var progress = new Progress<int>(p => { bar.Value = p; status.Text = $"下载{mode}  {p}%"; });
             var zip = await PortableUpdate.DownloadAsync(download, asset, work, progress, cancel.Token);
-            status.Text = "正在校验并准备程序文件…";
+            status.Text = "正在校验并准备更新文件…";
             var plan = await Task.Run(() => PortableUpdate.Prepare(zip, app, work, asset.Incremental, rel.Tag.TrimStart('v'),
                 Environment.GetCommandLineArgs().Skip(1).ToArray()), cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();

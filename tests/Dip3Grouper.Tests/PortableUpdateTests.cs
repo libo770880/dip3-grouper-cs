@@ -22,4 +22,18 @@ public sealed class PortableUpdateTests
         Assert.Equal(100, selected.Size);
     }
 
+    [Fact]
+    public void DataFile_AllowsCatalogSpecsAndRejectsPrivateFiles()
+    {
+        foreach (var spec in DataCatalog.Specs)
+            Assert.True(PortableUpdate.DataFile(spec.RelPath), spec.RelPath);
+        foreach (var priv in DataCatalog.PrivateRelPaths)
+            Assert.False(PortableUpdate.DataFile(priv), priv);
+        Assert.False(PortableUpdate.DataFile("data/price-ai.json"));
+        Assert.False(PortableUpdate.DataFile("data/evil.json"));
+        Assert.False(PortableUpdate.DataFile("../data/zonghe.json"));
+        Assert.True(PortableUpdate.UpdateFile("Dip3Grouper.Core.dll"));
+        Assert.True(PortableUpdate.UpdateFile("data/drug-catalog.json"));
+        Assert.False(PortableUpdate.UpdateFile("web/index.html"));
+    }
 }

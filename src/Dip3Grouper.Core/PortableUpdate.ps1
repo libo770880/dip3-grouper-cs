@@ -5,6 +5,16 @@ $log = Join-Path $plan.Work 'result.txt'
 $backup = Join-Path $plan.Work 'backup'
 $exe = Join-Path $plan.App 'Dip3Grouper.Desktop.exe'
 $journal = [Collections.Generic.List[object]]::new()
+# 随更新包下发的业务数据文件（data\、config\）：覆盖前另存一份到 data\_backup\update-<时间>\，
+# 与「数据更新」的备份同一位置，可在后台数据更新页一键还原。
+$dataStamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$dataBackupRoot = Join-Path (Join-Path $plan.App 'data') '_backup'
+$dataBackup = Join-Path $dataBackupRoot ('update-' + $dataStamp)
+$dataBackupSeq = 1
+while ([IO.Directory]::Exists($dataBackup)) {
+  $dataBackup = Join-Path $dataBackupRoot ('update-' + $dataStamp + '-' + $dataBackupSeq)
+  $dataBackupSeq++
+}
 function Assert-NotLink([string] $path) {
   if ((Test-Path -LiteralPath $path) -and
       ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -37,6 +47,13 @@ try {
     if ($exists) {
       [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($past))
       [IO.File]::Copy($dest, $past, $false)
+    }
+    if ($exists -and ($name.StartsWith('data\') -or $name.StartsWith('config\'))) {
+      try {
+        $keep = Join-Path $dataBackup $name
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($keep))
+        [IO.File]::Copy($dest, $keep, $false)
+      } catch { }
     }
     $journal.Add(@{ Dest=$dest; Past=$past; Exists=$exists })
     [void][IO.Directory]::CreateDirectory($parent)

@@ -6261,13 +6261,20 @@ internal static class SelfTest
                 File.Copy(cmd, Path.Combine(stage, "Dip3Grouper.Desktop.exe"));
                 File.WriteAllText(Path.Combine(stage, "Dip3Grouper.Core.dll"), "new-core");
                 File.WriteAllText(Path.Combine(stage, "Dip3Grouper.Desktop.dll"), "new-main");
+                // 随更新包下发的业务数据：一个已在（覆盖前应备份到 data/_backup/update-*），一个新增
+                Directory.CreateDirectory(Path.Combine(app, "data"));
+                Directory.CreateDirectory(Path.Combine(stage, "data"));
+                File.WriteAllText(Path.Combine(app, "data", "dezhou-draft.json"), "old-draft");
+                File.WriteAllText(Path.Combine(stage, "data", "dezhou-draft.json"), "new-draft");
+                File.WriteAllText(Path.Combine(stage, "data", "drug-catalog.json"), "new-catalog");
                 // 一个已退出的进程 id：脚本的 waitPid 检查直接跳过
                 int deadPid;
                 using (var h = Process.Start(new ProcessStartInfo(cmd, "-n 1 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!)
                 { h.WaitForExit(5000); deadPid = h.Id; }
                 var planPath = Path.Combine(work, "plan.json");
                 File.WriteAllText(planPath, JsonSerializer.Serialize(new PortableUpdate.Plan(app, work,
-                    new[] { "Dip3Grouper.Core.dll", "Dip3Grouper.Desktop.dll", "Dip3Grouper.Desktop.exe" },
+                    new[] { "Dip3Grouper.Core.dll", "Dip3Grouper.Desktop.dll", "Dip3Grouper.Desktop.exe",
+                            "data/dezhou-draft.json", "data/drug-catalog.json" },
                     new[] { "-n", "5", "127.0.0.1" })));
                 var script = Path.Combine(work, "apply.ps1");
                 using (var s = typeof(PortableUpdate).Assembly.GetManifestResourceStream("Dip3.PortableUpdate.ps1")!)
@@ -6288,7 +6295,16 @@ internal static class SelfTest
                     throw new Exception("apply.ps1 残留临时文件");
                 if (Directory.Exists(stage) || Directory.Exists(Path.Combine(work, "backup")))
                     throw new Exception("apply.ps1 成功后未清理 stage/backup");
-                d("File.Replace 原位覆盖 · 新文件写入 · 重启新程序 · 清理 stage/backup 全部正常");
+                if (File.ReadAllText(Path.Combine(app, "data", "dezhou-draft.json")) != "new-draft" ||
+                    File.ReadAllText(Path.Combine(app, "data", "drug-catalog.json")) != "new-catalog")
+                    throw new Exception("apply.ps1 未正确替换/写入业务数据文件");
+                var keep = Directory.GetFiles(Path.Combine(app, "data", "_backup"), "dezhou-draft.json", SearchOption.AllDirectories);
+                if (keep.Length != 1 || File.ReadAllText(keep[0]) != "old-draft" ||
+                    !keep[0].Replace('\\', '/').Contains("/data/_backup/update-"))
+                    throw new Exception("apply.ps1 覆盖数据文件前未备份到 data/_backup/update-*");
+                if (Directory.GetFiles(Path.Combine(app, "data", "_backup"), "drug-catalog.json", SearchOption.AllDirectories).Length != 0)
+                    throw new Exception("新增的数据文件不应产生备份");
+                d("File.Replace 原位覆盖 · 新文件写入 · 数据文件覆盖前备份 data/_backup/update-* · 重启新程序 · 清理 stage/backup 全部正常");
             }
             finally
             {
@@ -6736,6 +6752,144 @@ internal static class SelfTest
             if (v.SecCount != 8 || v.TotalRows != 3331) throw new Exception("切回品种页未复原");
 
             d("品种 8 项类别（4 类 + 3 切栏目）· 饮片 3 项口径（□ 112 / 其余 773）· 商保与过渡期收起 · 列随栏目增减");
+        });
+
+        Check("软件更新携带数据目录（白名单放行 · 私有文件拒收 · Prepare 收/拒数据文件 · 补全来源与校验）", d =>
+        {
+            // 1) 白名单 = DataCatalog.Specs 的相对路径；私有文件 / 越界路径一律不算数据文件
+            foreach (var spec in DataCatalog.Specs)
+                if (!Dip3Grouper.PortableUpdate.DataFile(spec.RelPath))
+                    throw new Exception("白名单数据文件未被识别：" + spec.RelPath);
+            foreach (var bad in DataCatalog.PrivateRelPaths)
+                if (Dip3Grouper.PortableUpdate.DataFile(bad))
+                    throw new Exception("私有文件不应被当作可分发数据文件：" + bad);
+            foreach (var bad in new[] { "data/price-ai.json", "data/evil.json", "config/other.json",
+                                        "../data/zonghe.json", "data/../data/zonghe.json", "data\\zonghe.json",
+                                        "data/zonghe.json/", "" })
+                if (Dip3Grouper.PortableUpdate.DataFile(bad))
+                    throw new Exception("越界或非白名单路径不应被接受：" + bad);
+            if (!Dip3Grouper.PortableUpdate.UpdateFile("Dip3Grouper.Desktop.exe") ||
+                !Dip3Grouper.PortableUpdate.UpdateFile("zh-Hans/PresentationCore.resources.dll"))
+                throw new Exception("程序文件白名单被改坏");
+            if (Dip3Grouper.PortableUpdate.UpdateFile("web/index.html") ||
+                Dip3Grouper.PortableUpdate.UpdateFile("whatever.txt"))
+                throw new Exception("web/ 匿名文件不应进更新包");
+
+            // 2) Prepare：用当前 exe/dll 造真实的增量包与完整包，看数据文件收不收、私有文件拒不拒
+            const string exeName = "Dip3Grouper.Desktop.exe";
+            const string dllName = "Dip3Grouper.Desktop.dll";
+            var cur = UpdateChecker.CurrentVersion;
+            var srcDir = AppContext.BaseDirectory;
+            var root = Path.Combine(Path.GetTempPath(), "dip3-prep-" + Guid.NewGuid().ToString("N"));
+            var appDir = Path.Combine(root, "app");
+            try
+            {
+                Directory.CreateDirectory(appDir);
+                var exeBytes = File.ReadAllBytes(Path.Combine(srcDir, exeName));
+                var dllBytes = File.ReadAllBytes(Path.Combine(srcDir, dllName));
+                File.WriteAllBytes(Path.Combine(appDir, exeName), exeBytes);
+                File.WriteAllBytes(Path.Combine(appDir, dllName), dllBytes);
+                string Hex(string path) => Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+                var manifestText = JsonSerializer.Serialize(new[]
+                {
+                    new Dip3Grouper.PortableUpdate.FileHash(exeName, Hex(Path.Combine(appDir, exeName))),
+                    new Dip3Grouper.PortableUpdate.FileHash(dllName, Hex(Path.Combine(appDir, dllName))),
+                });
+
+                string MakeIncremental(string name, string extraPath, string extraContent)
+                {
+                    var zipPath = Path.Combine(root, name);
+                    using var z = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+                    void Add(string entry, byte[] bytes)
+                    {
+                        using var s = z.CreateEntry(entry).Open();
+                        s.Write(bytes, 0, bytes.Length);
+                    }
+                    Add("DIP3-delta-manifest.json", Encoding.UTF8.GetBytes(manifestText));
+                    Add(exeName, exeBytes);
+                    Add(dllName, dllBytes);
+                    if (extraPath != null) Add(extraPath, Encoding.UTF8.GetBytes(extraContent));
+                    return zipPath;
+                }
+
+                var planOk = Dip3Grouper.PortableUpdate.Prepare(
+                    MakeIncremental("ok.zip", "data/dezhou-draft.json", "{}"),
+                    appDir, Path.Combine(root, "work-ok"), true, cur, Array.Empty<string>());
+                if (!planOk.Files.Contains("data/dezhou-draft.json"))
+                    throw new Exception("增量包里的白名单数据文件未被收进安装清单：" + string.Join(",", planOk.Files));
+                if (planOk.Files.Length != 3)
+                    throw new Exception("增量安装清单条目数不对：" + planOk.Files.Length);
+
+                foreach (var priv in new[] { "data/settings.json", "data/price-ai.json" })
+                {
+                    var rejected = false;
+                    try
+                    {
+                        Dip3Grouper.PortableUpdate.Prepare(
+                            MakeIncremental("bad-" + Path.GetFileName(priv) + ".zip", priv, "{}"),
+                            appDir, Path.Combine(root, "work-bad-" + Path.GetFileName(priv)), true, cur,
+                            Array.Empty<string>());
+                    }
+                    catch (InvalidDataException) { rejected = true; }
+                    if (!rejected) throw new Exception("增量包里的私有文件 " + priv + " 应被拒收");
+                }
+
+                var fullZip = Path.Combine(root, "full.zip");
+                using (var z = ZipFile.Open(fullZip, ZipArchiveMode.Create))
+                {
+                    const string px = "DIP3-Desktop-x64/";
+                    void Add(string entry, byte[] bytes)
+                    {
+                        using var s = z.CreateEntry(px + entry).Open();
+                        s.Write(bytes, 0, bytes.Length);
+                    }
+                    Add(exeName, exeBytes);
+                    Add(dllName, dllBytes);
+                    Add("hostfxr.dll", new byte[] { 1, 2, 3 });
+                    Add("data/drug-catalog.json", Encoding.UTF8.GetBytes("{}"));
+                    Add("data/settings.json", Encoding.UTF8.GetBytes("{}"));
+                    Add("data/price-ai.json", Encoding.UTF8.GetBytes("{}"));
+                    Add("web/index.html", Encoding.UTF8.GetBytes("<html/>"));
+                }
+                var planFull = Dip3Grouper.PortableUpdate.Prepare(fullZip, appDir, Path.Combine(root, "work-full"),
+                    false, cur, Array.Empty<string>());
+                if (!planFull.Files.Contains("data/drug-catalog.json"))
+                    throw new Exception("完整包里的白名单数据文件未被收进安装清单");
+                if (planFull.Files.Any(f => f.Contains("settings") || f.Contains("price-ai") || f.StartsWith("web/")))
+                    throw new Exception("完整包不应携带私有文件或 web/：" + string.Join(",", planFull.Files));
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+
+            // 3) 缺失数据补全：Gitee base64 解码、SHA-256 校验、源地址与顺序
+            var payload = Encoding.UTF8.GetBytes("{\"ok\":true}");
+            var decoded = Dip3Grouper.DataSeedClient.TryDecodeGiteeContent(
+                "{\"type\":\"file\",\"encoding\":\"base64\",\"size\":" + payload.Length + ",\"content\":\"" +
+                Convert.ToBase64String(payload) + "\"}");
+            if (decoded == null || !decoded.SequenceEqual(payload))
+                throw new Exception("Gitee contents base64 解码失败");
+            if (Dip3Grouper.DataSeedClient.TryDecodeGiteeContent("not-json") != null ||
+                Dip3Grouper.DataSeedClient.TryDecodeGiteeContent("{\"content\":\"@@\"}") != null)
+                throw new Exception("非法 Gitee 返回不应被解析");
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload));
+            if (!Dip3Grouper.DataSeedClient.ShaMatches(payload, hash) ||
+                !Dip3Grouper.DataSeedClient.ShaMatches(payload, hash.ToLowerInvariant()) ||
+                Dip3Grouper.DataSeedClient.ShaMatches(payload, new string('0', 64)) ||
+                Dip3Grouper.DataSeedClient.ShaMatches(null, hash))
+                throw new Exception("补全文件的哈希校验逻辑不对");
+            if (!Dip3Grouper.DataSeedClient.GitHubRaw.Contains("libo770880/dip3-grouper-cs") ||
+                !Dip3Grouper.DataSeedClient.GiteeContents.Contains("libo1233212/dip3-grouper-cs/contents/"))
+                throw new Exception("补全源地址写错");
+            var srcs = Dip3Grouper.DataSeedClient.Sources("data/drug-catalog.json").ToList();
+            if (srcs.Count != 2 ||
+                !srcs[0].Contains("/contents/data/drug-catalog.json?ref=master") ||
+                !srcs[1].EndsWith("raw.githubusercontent.com/libo770880/dip3-grouper-cs/main/data/drug-catalog.json"))
+                throw new Exception("补全源顺序不对（应先 Gitee contents 后 GitHub raw）：" + string.Join(" | ", srcs));
+
+            d($"{DataCatalog.Specs.Count} 个白名单数据文件放行 · 私有/越界路径拒收 · 增量包收数据拒私有 · 完整包收数据剔私有与 web/ · Gitee base64 解码与哈希校验正常");
         });
 
         // ================= 汇总 =================

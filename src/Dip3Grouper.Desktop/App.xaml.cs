@@ -747,11 +747,39 @@ public partial class App : Application
         // 启动后静默检查 Gitee Release 新版本（失败回退 GitHub；8 秒超时，无网 / 最新版都不打扰）
         UpdateChecker.CheckOnStartup(main);
 
+        // 缺失业务数据补全：老版本更新器只换程序文件，升级后 data\ 里可能缺新目录（32/33 号等）；
+        // 只补「本机缺失」的白名单数据文件（对 SHA256SUMS 校验），已有文件与私有配置一律不动
+        _ = AutoHealDataAsync(main);
+
         // 解读辅导原文检查：Gitee 镜像优先（回退国家医保局），启动后静默核对一次（12 小时节流），
         // 出了新一期才提示，且同一份原文只提示一次
         _ = AutoCheckJieduAsync(main);
 
         WarmupAsync(State);
+    }
+
+    /// <summary>
+    /// 启动后静默补全缺失的业务数据文件（数据齐全时直接返回，不发任何网络请求）。
+    /// 补全成功后热重载全部数据并弹托盘气泡；失败静默 —— 后台「数据体检」页有手动入口。
+    /// </summary>
+    private static async Task AutoHealDataAsync(MainWindow main)
+    {
+        try
+        {
+            if (DataSeedClient.Missing().Count == 0) return;
+            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+            if (main is null || !main.IsLoaded) return;
+            var res = await DataSeedClient.EnsureMissingAsync().ConfigureAwait(true);
+            if (res is { Ok: true, Applied.Count: > 0 })
+            {
+                State.ReloadAll();
+                main.NotifyBalloon($"已补全缺失的业务数据：{string.Join("、", res.Applied)}");
+            }
+        }
+        catch
+        {
+            // 后台补全失败不影响任何主功能（内网 / 无网都是常态）
+        }
     }
 
     /// <summary>

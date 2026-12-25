@@ -169,7 +169,7 @@ public static class DataHealth
             r.Checks.Add(new HealthCheck
             {
                 Label = "德州支付目录 dezhou-pay.json（32号）", Status = Info,
-                Detail = "文件不存在（医保支付口径不可用，其他页面不受影响）", Hint = "在「数据更新」中拉取或从备份还原。",
+                Detail = "文件不存在（医保支付口径不可用，其他页面不受影响）", Hint = "在「数据体检 → 补全缺失数据」拉取（启动时也会自动补全），或从备份还原。",
             });
             return;
         }
@@ -205,7 +205,7 @@ public static class DataHealth
             r.Checks.Add(new HealthCheck
             {
                 Label = "医保药品目录 drug-catalog.json（33号）", Status = Info,
-                Detail = "文件不存在（「医保药品」页为空，其他页面不受影响）", Hint = "在「数据更新」中拉取或从备份还原。",
+                Detail = "文件不存在（「医保药品」页为空，其他页面不受影响）", Hint = "在「数据体检 → 补全缺失数据」拉取（启动时也会自动补全），或从备份还原。",
             });
             return;
         }

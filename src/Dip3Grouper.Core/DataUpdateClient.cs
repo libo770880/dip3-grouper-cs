@@ -355,7 +355,7 @@ public static class DataUpdateClient
     // 安装（备份 + 原子上位）—— 网络更新与更新包导入共用
     // ==================================================================
 
-    private sealed class InstallOutcome
+    internal sealed class InstallOutcome
     {
         public List<string> Applied { get; } = new();
         public List<string> Failed { get; } = new();
@@ -363,7 +363,7 @@ public static class DataUpdateClient
     }
 
     /// <summary>执行安装；<paramref name="progress"/> 只回报百分比，文案由调用方决定。</summary>
-    private static InstallOutcome Install(List<(DataFileSpec Spec, string Path)> staged, Action<int> progress)
+    internal static InstallOutcome Install(List<(DataFileSpec Spec, string Path)> staged, Action<int> progress)
     {
         var outcome = new InstallOutcome();
         if (staged.Count == 0) return outcome;

@@ -870,6 +870,9 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>托盘气泡提示（供启动后台任务使用；无托盘时静默忽略）</summary>
+    internal void NotifyBalloon(string text) => _tray?.Balloon(text);
+
     /// <summary>
     /// 启动后按「空闲优先级」分片预热数据查询三页（立项指南 / 德州物价 / 技术规范）：
     /// 载入数据 + 强制布局一次，把首次进入页面的首屏 50 行元素树构建成本提前消化。

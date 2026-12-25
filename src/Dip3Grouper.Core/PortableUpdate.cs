@@ -156,6 +156,23 @@ public static class PortableUpdate
                name == AppUpdateClient.MainExeName;
     }
 
+    /// <summary>
+    /// 可随更新包下发的**业务数据文件**：只认 <see cref="DataCatalog.Specs"/> 白名单里的相对路径
+    /// （<c>data/xxx.json</c>、<c>config/dip3-config.json</c>）。
+    /// <para>本机私有文件（<c>settings.json</c>、收藏、审计日志、<c>price-ai.json</c> 的 AI 接口配置等）
+    /// 不在白名单内 —— 更新包永远带不进、也改不了它们。</para>
+    /// </summary>
+    public static bool DataFile(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        foreach (var spec in DataCatalog.Specs)
+            if (string.Equals(spec.RelPath, path, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>更新包允许落盘的条目：程序文件 / zh-Hans 卫星程序集，或白名单业务数据文件。</summary>
+    public static bool UpdateFile(string path) => ProgramFile(path) || DataFile(path);
+
     public static Plan Prepare(string zipPath, string app, string work, bool incremental, string target, string[] restartArgs)
     {
         var stage = Path.Combine(work, "stage");
@@ -178,9 +195,10 @@ public static class PortableUpdate
                 baseFiles = JsonSerializer.Deserialize<FileHash[]>(reader.ReadToEnd());
                 continue;
             }
-            if (!ProgramFile(path))
+            if (!UpdateFile(path))
             {
-                if (incremental) throw new InvalidDataException("增量包包含非程序文件。");
+                // 整包里有 data/_backup、临时文件等杂项，按老规矩忽略；增量包只允许程序文件与白名单数据。
+                if (incremental) throw new InvalidDataException("增量包包含不在白名单内的文件。");
                 continue;
             }
             if (!files.Add(path) || files.Count > 2000 || (total += entry.Length) > 750L * 1024 * 1024)

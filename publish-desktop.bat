@@ -33,7 +33,7 @@ rem      basic-consumables list (add / edit / delete). It is NOT part of the
 rem      data distribution whitelist, but it DOES belong to the running
 rem      installation: without this line every republish would silently wipe
 rem      whatever the operator typed in.
-set "KEEPFILES=settings.json notice.json dezhou-favorites.json notice-read.json wuhao.user.json price-ai.json"
+set "KEEPFILES=settings.json notice.json dezhou-favorites.json notice-read.json wuhao.user.json price-ai.json group-history.json quick-favorites.json quick-history.json update-diff.json first-run-guide.json"
 set "KEEP=%TEMP%\dip3_desktop_keep"
 
 echo.
@@ -88,6 +88,12 @@ if errorlevel 1 goto fail
 echo [4/7] copying data\ ...
 xcopy /E /I /Y /Q "%ROOT%data" "%OUT%\data\" >nul
 if errorlevel 1 goto fail
+
+rem never ship per-machine private state in the portable package (KEEPFILES restores
+rem the running installation's own copies at step 6)
+for %%f in (settings.json audit-log.json group-history.json price-ai.json quick-favorites.json quick-history.json update-diff.json first-run-guide.json) do (
+  if exist "%OUT%\data\%%f" del /Q "%OUT%\data\%%f" >nul 2>nul
+)
 
 echo [5/7] copying launchers and readme ...
 xcopy /E /I /Y /Q "%ROOT%packaging\desktop" "%OUT%\" >nul

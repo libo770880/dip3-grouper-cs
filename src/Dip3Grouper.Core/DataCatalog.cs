@@ -110,6 +110,26 @@ public static class DataCatalog
         },
         new DataFileSpec
         {
+            // 医疗服务项目支付目录（德医保发〔2026〕32号）：与物价库按 15 位编码双轨关联，
+            // 管「医保付不付 / 甲乙类 / 先自付 / 限定支付 / 过渡期 / 最高限额」，不改价格字段。
+            Name = "dezhou-pay", Label = "德州支付目录（32号）", Group = "资料",
+            RelPath = "data/dezhou-pay.json",
+        },
+        new DataFileSpec
+        {
+            // 医保药品目录（德医保发〔2026〕33号）：3331 个品种 + 667 剂型变体 + 885 饮片
+            // + 28 个商保创新药 + 4 个过渡期药，含德州本地职工/居民先自付比例。
+            Name = "drug-catalog", Label = "医保药品目录（33号）", Group = "资料",
+            RelPath = "data/drug-catalog.json",
+        },
+        new DataFileSpec
+        {
+            // 33号通知要点 / 凡例口径 / 过渡期药品清单：纯政策文本，随药品目录一起下发。
+            Name = "drug-policy", Label = "药品目录政策要点（33号）", Group = "资料",
+            RelPath = "data/drug-policy.json",
+        },
+        new DataFileSpec
+        {
             Name = "guifan", Label = "国家技术规范", Group = "资料",
             RelPath = "data/guifan.json",
         },
@@ -146,6 +166,13 @@ public static class DataCatalog
         // 不通过文件分发；已读记录更是每台机器各不相同的本机状态。
         "data/notice.json",
         "data/notice-read.json",
+        // 新功能引入的本机私有状态：速查收藏 / 最近搜索 / 更新差异摘要 / 首次引导标记
+        // 也不随数据分发同步到别的机器，避免个人使用痕迹串到全院。
+        "data/group-history.json",
+        "data/quick-favorites.json",
+        "data/quick-history.json",
+        "data/update-diff.json",
+        "data/first-run-guide.json",
     };
 
     /// <summary>按标识查白名单；未命中返回 null</summary>

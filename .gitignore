@@ -26,6 +26,11 @@ nul
 data/settings.json
 data/audit-log.json
 data/group-history.json
+data/price-ai.json
+data/quick-favorites.json
+data/quick-history.json
+data/update-diff.json
+data/first-run-guide.json
 
 data/_backup/
 *.zip

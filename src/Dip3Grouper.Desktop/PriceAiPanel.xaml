@@ -103,27 +103,45 @@
 
     <!-- ================= 1 状态条（地区 / 模型 / 操作） ================= -->
     <Border Grid.Row="1" Padding="14,7,14,7" BorderBrush="{DynamicResource B.Border}" BorderThickness="0,0,0,1">
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
+      <StackPanel>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
 
-        <TextBlock Grid.Column="0" Text="地区" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,7,0"
-                   Foreground="{DynamicResource B.Muted}" />
-        <ComboBox x:Name="CbRegion" Grid.Column="1" Width="146" Style="{StaticResource Cb}"
-                  SelectionChanged="OnRegionPick" ToolTip="切换解读适用地区；可在设置里填写任意地区" />
-        <TextBlock x:Name="TxtModel" Grid.Column="2" FontSize="11.5" VerticalAlignment="Center"
-                   Margin="10,0,8,0" TextTrimming="CharacterEllipsis"
-                   Foreground="{DynamicResource B.Muted}" />
-        <Button Grid.Column="3" Style="{StaticResource Btn.Mini}" Content="测试连接"
-                Click="OnTest" Margin="0,0,6,0" ToolTip="向当前模型发一条固定问句，核对地址 / 密钥 / 模型名" />
-        <Button Grid.Column="4" Style="{StaticResource Btn.Mini}" Content="新对话"
-                Click="OnNewChat" ToolTip="清空当前会话（不影响本机配置与资料库）" />
-      </Grid>
+          <TextBlock Grid.Column="0" Text="地区" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,7,0"
+                     Foreground="{DynamicResource B.Muted}" />
+          <ComboBox x:Name="CbRegion" Grid.Column="1" Width="146" Style="{StaticResource Cb}"
+                    SelectionChanged="OnRegionPick" ToolTip="切换解读适用地区；可在设置里填写任意地区" />
+          <TextBlock x:Name="TxtModel" Grid.Column="2" FontSize="11.5" VerticalAlignment="Center"
+                     Margin="10,0,8,0" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource B.Muted}" />
+          <Button Grid.Column="3" Style="{StaticResource Btn.Mini}" Content="测试连接"
+                  Click="OnTest" Margin="0,0,6,0" ToolTip="向当前模型发一条固定问句，核对地址 / 密钥 / 模型名" />
+          <Button Grid.Column="4" Style="{StaticResource Btn.Mini}" Content="新对话"
+                  Click="OnNewChat" ToolTip="清空当前会话（不影响本机配置与资料库）" />
+        </Grid>
+
+        <!-- 对比篮：从德州物价详情卡点「AI 解读」的项目会自动入篮；满 2 条即可一键对比能否同时收费 -->
+        <Grid x:Name="BasketBar" Margin="0,7,0,0" Visibility="Collapsed">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="TxtBasket" Grid.Column="0" FontSize="11" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource B.Muted}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
+            <Button x:Name="BtnCompare" Style="{StaticResource Btn.Mini}" Content="对比解读"
+                    Click="OnCompare" ToolTip="一次对比篮中项目能否同时收费、计价口径与冲突点" />
+            <Button Style="{StaticResource Btn.Mini}" Content="清空" Margin="6,0,0,0"
+                    Click="OnClearBasket" ToolTip="清空对比篮" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
     </Border>
 
     <!-- ================= 2 对话区 ================= -->

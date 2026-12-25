@@ -213,6 +213,13 @@ internal static class Bench
             "compliance" => new ToolPanel(App.State).DiagRoot(ToolPanel.ToolCompliance,
                            seg.Length >= 2 ? seg[1] : null,
                            seg.Length >= 3 ? string.Join(':', seg[2..]) : null),
+            // 医保药品目录（drug / drugdec / drugcom / drugtr / drugpol / drugq:关键词）
+            "drug" => new DrugCatalogView(),
+            "drugdec" => new DrugCatalogView(),
+            "drugcom" => new DrugCatalogView(),
+            "drugtr" => new DrugCatalogView(),
+            "drugpol" => new DrugCatalogView(),
+            "drugq" => new DrugCatalogView(),
             "admover" => new AdminOverviewView(),
             "admdata" => new AdminDataView(),   // 核对「数据更新」五张卡，含新增的客户端更新卡
             "admmap" => new AdminMappingView(),
@@ -360,6 +367,17 @@ internal static class Bench
             case AdminDiseasesView v: v.EnsureLoaded(); break;
             case AdminSettingsView v: v.EnsureLoaded(); break;
             case AdminOverviewView v: v.EnsureLoaded(); break;
+            case DrugCatalogView v:
+                v.Prewarm(size.Width, size.Height);
+                switch (seg[0])
+                {
+                    case "drugdec": v.DiagTab("dec"); break;
+                    case "drugcom": v.DiagTab("com"); break;
+                    case "drugtr": v.DiagTab("tr"); break;
+                    case "drugpol": v.DiagTab("pol"); break;
+                }
+                if (seg.Length >= 2 && seg[1].Length > 0) v.DiagQuery(seg[1]);   // drugq:关键词
+                break;
         }
         view.Measure(size);
         view.Arrange(new Rect(size));

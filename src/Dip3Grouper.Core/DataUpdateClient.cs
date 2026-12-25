@@ -409,6 +409,10 @@ public static class DataUpdateClient
         if (backedUp > 0) outcome.BackupDir = backupDir;
         else if (Directory.Exists(backupDir)) { try { Directory.Delete(backupDir, true); } catch { } }
 
+        UpdateDiffDigestStore.RecordData(
+            staged.Select(x => (x.Spec.RelPath, x.Spec.Label)),
+            outcome.Applied, outcome.Failed, outcome.BackupDir);
+
         return outcome;
     }
 

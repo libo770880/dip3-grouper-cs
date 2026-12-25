@@ -71,6 +71,9 @@
                        Content="立项指南查询" Checked="OnNavChecked" />
           <RadioButton x:Name="NavDz" GroupName="MainNav" Style="{StaticResource Nav.Top}"
                        Content="德州物价" Checked="OnNavChecked" />
+          <RadioButton x:Name="NavDrug" GroupName="MainNav" Style="{StaticResource Nav.Top}"
+                       Content="医保药品" Checked="OnNavChecked"
+                       ToolTip="医保药品目录（德医保发〔2026〕33号）：目录品种 / 中药饮片 / 商保创新药 / 过渡期 / 政策要点" />
           <RadioButton x:Name="NavGf" GroupName="MainNav" Style="{StaticResource Nav.Top}"
                        Content="项目技术规范" Checked="OnNavChecked" />
         </StackPanel>
@@ -82,7 +85,7 @@
                左侧放大镜 + 「搜病种 / 项目 / 耗材…」占位 + 右侧 Ctrl+K 键帽。 -->
           <Button x:Name="BtnQuick" Style="{StaticResource Title.Ghost}"
                   Height="30" MinHeight="30" Margin="0,0,6,0" Click="OnOpenQuickClick"
-                  ToolTip="全局速查（Ctrl+K）：一次搜病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗">
+                  ToolTip="全局速查（Ctrl+K）：一次搜病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗 / 医保支付目录 / 医保药品目录">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12.5"
                          VerticalAlignment="Center" Opacity="0.92" />
@@ -175,6 +178,7 @@
     <views:DiseaseLibView x:Name="ViewLib" Grid.Row="2" Visibility="Collapsed" />
     <views:LixiangView x:Name="ViewLx" Grid.Row="2" Visibility="Collapsed" />
     <views:DezhouPriceView x:Name="ViewDz" Grid.Row="2" Visibility="Collapsed" />
+    <views:DrugCatalogView x:Name="ViewDrug" Grid.Row="2" Visibility="Collapsed" />
     <views:GuifanView x:Name="ViewGf" Grid.Row="2" Visibility="Collapsed" />
 
     <!-- ================= 页签载入进度条 =================
@@ -582,11 +586,11 @@
               <Grid Grid.Column="1">
                 <TextBox x:Name="TxtQuick" Style="{StaticResource Tb}" MinHeight="34" FontSize="14"
                          TextChanged="OnQuickText" PreviewKeyDown="OnQuickKey"
-                         ToolTip="输入编码 / 名称 / 拼音，搜病种库、立项指南、德州物价、技术规范、基本物耗" />
+                         ToolTip="输入编码 / 名称 / 拼音，搜病种库、立项指南、德州物价、项目技术规范、基本物耗、医保支付目录、医保药品目录" />
                 <TextBlock x:Name="TxtQuickHint" IsHitTestVisible="False" Margin="11,0,0,0"
                            VerticalAlignment="Center" FontSize="13.5"
                            Foreground="{DynamicResource B.Faint}"
-                           Text="输入编码 / 名称 / 拼音，五个库一起搜……" />
+                           Text="输入编码 / 名称 / 拼音，或点 ☆ 收藏常用……" />
               </Grid>
               <TextBlock Grid.Column="2" x:Name="TxtQuickCount" FontSize="11" Margin="10,0,4,0"
                          VerticalAlignment="Center" Foreground="{DynamicResource B.Muted}" />
@@ -602,7 +606,11 @@
                   BorderThickness="0,1,0,0"
                   BorderBrush="{DynamicResource B.Border}">
             <Grid>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock x:Name="TxtQuickFoot" FontSize="11" VerticalAlignment="Center"
                            Foreground="{DynamicResource B.Muted}"
                            Text="↑↓ 选择 · Enter 跳转 · Esc 关闭" />
@@ -613,12 +621,66 @@
                              Foreground="{DynamicResource B.Accent}" Text="再按 Ctrl+K 关闭" />
                 </Border>
               </StackPanel>
-              <TextBlock x:Name="TxtQuickLibs" FontSize="11" HorizontalAlignment="Right"
-                         VerticalAlignment="Center" Foreground="{DynamicResource B.Faint}"
-                         Text="病种库 · 立项指南 · 德州物价 · 技术规范 · 基本物耗" />
+              <!-- 七库清单：放在独立列里右对齐 + 超长省略，绝不与左侧快捷键说明叠字 -->
+              <TextBlock Grid.Column="1" x:Name="TxtQuickLibs" FontSize="11" Margin="12,0,0,0"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" Foreground="{DynamicResource B.Faint}"
+                         ToolTip="病种库 · 立项指南 · 德州物价 · 项目技术规范 · 基本物耗 · 医保支付目录（32号）· 医保药品目录（33号）"
+                         Text="七库：病种·指南·物价·规范·物耗·支付·药品" />
             </Grid>
           </Border>
         </Grid>
+      </Border>
+    </Grid>
+
+    <!-- ================= 首次上手引导（3 步轻量浮层，只显示一次） ================= -->
+    <Grid x:Name="FirstGuideLayer" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" Panel.ZIndex="300"
+          Background="#660f1728" MouseLeftButtonDown="OnFirstGuideBackdrop">
+      <Border Width="520" HorizontalAlignment="Center" VerticalAlignment="Center"
+              CornerRadius="12" Background="{DynamicResource B.Card}"
+              BorderBrush="{DynamicResource B.BorderStrong}" BorderThickness="1">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270"
+                            Color="#0f1728" Opacity="0.32" />
+        </Border.Effect>
+        <StackPanel Margin="24,22,24,20">
+          <Grid Margin="0,0,0,14">
+            <TextBlock Text="3 步快速上手" FontSize="16" FontWeight="Bold"
+                       Foreground="{DynamicResource B.Text}" />
+            <TextBlock x:Name="TxtGuideStep" FontSize="12" HorizontalAlignment="Right"
+                       VerticalAlignment="Center" Foreground="{DynamicResource B.Muted}" />
+          </Grid>
+
+          <Border x:Name="GuideIcon" Width="46" Height="46" CornerRadius="12"
+                  Background="{DynamicResource B.Accent}" HorizontalAlignment="Left">
+            <TextBlock x:Name="TxtGuideIcon" Text="搜" FontSize="20" FontWeight="Bold"
+                       Foreground="{DynamicResource B.White}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+
+          <TextBlock x:Name="TxtGuideTitle" FontSize="16" FontWeight="Bold" Margin="0,14,0,0"
+                     Foreground="{DynamicResource B.Text}" />
+          <TextBlock x:Name="TxtGuideBody" FontSize="12.5" LineHeight="22" TextWrapping="Wrap"
+                     Margin="0,7,0,0" Foreground="{DynamicResource B.Muted}" />
+          <Border Margin="0,9,0,0" Padding="10,8" CornerRadius="7"
+                  Background="{DynamicResource B.SoftBg}">
+            <TextBlock x:Name="TxtGuideTip" FontSize="11.5" LineHeight="19" TextWrapping="Wrap"
+                       Foreground="{DynamicResource B.Text}" />
+          </Border>
+
+          <Grid Margin="0,18,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="GuideDots" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Content="跳过" HorizontalAlignment="Right"
+                    Margin="0,0,10,0" Click="OnFirstGuideSkip" ToolTip="不再显示本引导（不影响任何功能）" />
+            <Button x:Name="BtnGuideNext" Grid.Column="2" Style="{StaticResource Btn.Primary}" Content="下一步"
+                    Click="OnFirstGuideNext" />
+          </Grid>
+        </StackPanel>
       </Border>
     </Grid>
       </Grid>

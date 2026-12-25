@@ -30,6 +30,53 @@ public partial class AdminHealthView : UserControl
         _loaded = true;
         BuildSpecs();
         OnRun(null, null);
+        RenderDiff();
+    }
+
+    /// <summary>诊断/自检用：当前差异摘要条数</summary>
+    internal int DiffCount => new UpdateDiffDigestStore().Count;
+
+    private void RenderDiff()
+    {
+        var store = new UpdateDiffDigestStore();
+        var shown = store.Entries.Take(8).Select(e => new UpdateDiffEntry
+        {
+            Time = e.Time, Source = e.Source, Title = e.Title, Summary = e.Summary,
+            Lines = e.Lines.Take(10).ToList(),
+        }).ToList();
+        DiffList.ItemsSource = shown;
+        TxtDiffEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxtDiffHint.Text = store.Count == 0
+            ? "每次数据更新或解读辅导增量落库后，自动记录「本次改了哪几条」，便于核对政策变化。"
+            : $"共 {store.Count} 次增量落库记录（展示最近 {shown.Count} 次，完整内容可导出文本）。";
+    }
+
+    private void OnDiffExport(object sender, RoutedEventArgs e)
+    {
+        var store = new UpdateDiffDigestStore();
+        if (store.Count == 0) { TxtDiffHint.Text = "还没有可导出的更新差异记录。"; return; }
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出数据更新差异摘要",
+            FileName = "数据更新差异_" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".txt",
+            Filter = "文本文件|*.txt",
+            DefaultExt = ".txt",
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            File.WriteAllText(dlg.FileName,
+                string.Join("\n\n", store.Entries.Select(x => x.FormatText())),
+                new System.Text.UTF8Encoding(false));
+            TxtDiffHint.Text = $"已导出 {store.Count} 次差异 → {Path.GetFileName(dlg.FileName)}";
+        }
+        catch (Exception ex) { TxtDiffHint.Text = "导出失败：" + ex.Message; }
+    }
+
+    private void OnDiffClear(object sender, RoutedEventArgs e)
+    {
+        new UpdateDiffDigestStore().Clear();
+        RenderDiff();
     }
 
     // ================= 体检 =================

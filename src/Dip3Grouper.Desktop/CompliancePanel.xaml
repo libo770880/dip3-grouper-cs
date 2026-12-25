@@ -116,17 +116,34 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="BtnRun" Grid.Column="0" Style="{StaticResource Btn.Primary}" Height="32"
                     Padding="16,0" Content="开始自查" Click="OnRun" />
-            <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Height="32" Margin="8,0,0,0"
-                    Content="填入示例" Click="OnSample" />
+            <Button x:Name="BtnImport" Grid.Column="1" Style="{StaticResource Btn.Ghost}" Height="32" Margin="8,0,0,0"
+                    Content="导入 Excel" Click="OnImportExcel" ToolTip="选择 HIS 导出的 .xlsx / .xls 收费明细，自动识别项目、数量、金额列" />
             <Button Grid.Column="2" Style="{StaticResource Btn.Ghost}" Height="32" Margin="8,0,0,0"
+                    Content="填入示例" Click="OnSample" />
+            <Button Grid.Column="3" Style="{StaticResource Btn.Ghost}" Height="32" Margin="8,0,0,0"
                     Content="清空" Click="OnClear" />
-            <TextBlock x:Name="TxtErr" Grid.Column="3" Style="{StaticResource Desc}" Margin="12,0,0,0"
+            <Button x:Name="BtnAiFix" Grid.Column="4" Style="{StaticResource Btn.Ghost}" Height="32" Margin="8,0,0,0"
+                    Content="AI 整改说明" Click="OnAiFix" IsEnabled="False"
+                    ToolTip="把问题行（含依据原文）交给已配置的模型，生成可直接下发科室的整改说明" />
+            <TextBlock x:Name="TxtErr" Grid.Column="5" Style="{StaticResource Desc}" Margin="12,0,0,0"
                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource B.Danger}" Visibility="Collapsed" />
+            <Button x:Name="BtnExport" Grid.Column="6" Style="{StaticResource Btn.Ghost}" Height="32"
+                    Margin="12,0,0,0" Padding="14,0" Content="导出整改清单" Click="OnExportReport"
+                    ToolTip="导出汇总、问题整改清单（含依据原文与处理建议）及全量结果"
+                    IsEnabled="False" />
+            <Button x:Name="BtnPatient" Grid.Column="7" Style="{StaticResource Btn.Ghost}" Height="32"
+                    Margin="8,0,0,0" Padding="14,0" Content="患者解释单" Click="OnPatientBill"
+                    ToolTip="生成可打印的 HTML 患者费用解释单（医保/自付口径 + 需到窗口核实的项目）"
+                    IsEnabled="False" />
           </Grid>
         </StackPanel>
       </Border>
@@ -196,6 +213,11 @@
                     <TextBlock Text="{Binding Code}" FontSize="10.5" Margin="0,1,0,0"
                                Foreground="{DynamicResource B.Muted}"
                                Visibility="{Binding HasCode, Converter={StaticResource BoolToVis}}" />
+                    <!-- 医保口径（32 号支付目录 / 33 号药品目录）：甲类 / 乙类 先自付 / 不予支付 / 商保不付 -->
+                    <TextBlock Text="{Binding PayText}" FontSize="10.5" Margin="0,1,0,0" FontWeight="SemiBold"
+                               Foreground="{DynamicResource B.Accent}" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding PayText}"
+                               Visibility="{Binding HasPayText, Converter={StaticResource BoolToVis}}" />
                   </StackPanel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>

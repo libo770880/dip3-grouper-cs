@@ -1238,6 +1238,122 @@ internal static class SelfTest
             d($"解析 {parsed.Count} 行 · 清单 10 条→违规 {rep.Bad}/应减收 {rep.Deduct}/需核对 {rep.Check}/提示 {rep.Info}/通过 {rep.Ok}，涉嫌多收 ¥{rep.Overcharge} · 病理 4 蜡块二级 ¥{p4.Expected}（收 420 多收 40）");
         });
 
+        // 合规自查批量版：Excel 列识别 / 单价折算 / 往返 / 导出整改清单（含依据原文与处理建议）
+        Check("合规自查·Excel 批量导入与整改清单导出（列识别 / 单价折算 / 三表导出）", d =>
+        {
+            var w = App.State.Wuhao;
+            var dz = App.State.Dezhou;
+            var aoa = new List<List<string>>
+            {
+                new() { "科室", "项目名称", "数量", "单价", "金额" },
+                new() { "放射科", "磁共振（MR）平扫", "1", "455", "500" },
+                new() { "门诊", "注射费（静脉输液）", "2", "12", "" },
+                new() { "门诊", "一次性输液器", "2", "3", "6" },
+                new() { "", "完全编造项目XYZ", "1", "10", "10" },
+            };
+            var text = ComplianceExcel.ToLinesText(aoa);
+            var lines = ComplianceChecker.ParseLines(text);
+            if (lines.Count != 4) throw new Exception($"Excel 应识别 4 条明细，实得 {lines.Count}：{text}");
+            if (lines[1].Amount != 24m) throw new Exception($"缺金额列时应按 数量×单价 = 24 折算，实得 {lines[1].Amount}");
+            if (lines[0].Amount != 500m || lines[0].Qty != 1m) throw new Exception("首行金额/数量识别错");
+
+            // 真实 xlsx 字节往返：BuildWorkbook → ToLinesText
+            var srcBytes = ExcelUtil.BuildWorkbook(new[]
+            {
+                new ExcelUtil.SheetSpec { Name = "收费明细", Aoa = aoa.Select(r => r.Cast<object>().ToList()).ToList() },
+            });
+            var roundTrip = ComplianceExcel.ToLinesText(srcBytes);
+            if (ComplianceChecker.ParseLines(roundTrip).Count != 4) throw new Exception("xlsx 字节往返读取失败");
+
+            var rep = ComplianceChecker.Check(text, "3", w, dz);
+            var outBytes = ComplianceExcel.BuildReport(rep, "HIS明细.xlsx", "2026-12-25 10:00");
+            var wb = ExcelUtil.Open(outBytes);
+            var sheets = Enumerable.Range(0, wb.NumberOfSheets).Select(i => wb.GetSheetAt(i).SheetName).ToList();
+            if (!sheets.SequenceEqual(new[] { "汇总", "整改清单", "全量结果" }))
+                throw new Exception("导出工作表不对：" + string.Join(",", sheets));
+            var sum = ExcelUtil.ReadAoa(wb.GetSheet("汇总"));
+            if (!string.Join("|", sum.Select(r => string.Join(" ", r))).Contains(ComplianceChecker.Num(rep.Overcharge)))
+                throw new Exception("汇总表未写涉嫌多收合计");
+            var fix = ExcelUtil.ReadAoa(wb.GetSheet("整改清单"));
+            var expectedFix = rep.Bad + rep.Deduct + rep.Check;
+            if (fix.Count != expectedFix + 1) throw new Exception($"整改清单应 {expectedFix} 行 + 表头，实得 {fix.Count}");
+            if (!string.Join("|", fix.Select(r => string.Join(" ", r))).Contains("依据"))
+            {
+                // 依据原文在第 11 列（索引 10）
+                var hasBasis = fix.Skip(1).Any(r => r.Count > 10 && !string.IsNullOrWhiteSpace(r[10]));
+                if (!hasBasis) throw new Exception("整改清单缺少依据原文");
+            }
+            var all = ExcelUtil.ReadAoa(wb.GetSheet("全量结果"));
+            if (all.Count != rep.Total + 1) throw new Exception("全量结果行数与自查结果不符");
+            d($"xlsx 识别 4 条（含单价折算 ¥24）· 导出汇总/整改清单 {expectedFix} 条/全量 {rep.Total} 条，含依据原文与处理建议");
+        });
+
+        // 患者费用解释单：通俗医保/自付口径 + 窗口核实提示 + A4 打印 HTML + 转义防注入
+        Check("患者费用解释单（医保自付口径 / 窗口核实提示 / A4 打印 HTML / 转义防注入）", d =>
+        {
+            var text = "磁共振（MR）平扫\t1\t500\n一次性输液器\t2\t6\n换药费（小）\t1\t18\n完全编造项目XYZ\t1\t10";
+            var rep = ComplianceChecker.Check(text, "3", App.State.Wuhao, App.State.Dezhou);
+            var bill = PatientBillExplain.Build(rep, App.State.Dezhou, "<b>张三</b>", "骨伤科", "2026-12-25");
+            if (bill.Lines.Count != rep.Total) throw new Exception("解释单行数与自查结果不符");
+            if (bill.WarningCount != rep.Bad + rep.Deduct + rep.Check)
+                throw new Exception("需到窗口核实项数与问题行不符");
+            if (bill.TotalAmount != 534m) throw new Exception($"合计金额应为 534，实得 {bill.TotalAmount}");
+            if (bill.Lines.Any(l => string.IsNullOrWhiteSpace(l.PayText)))
+                throw new Exception("有行缺医保/自付口径说明");
+            if (bill.Lines.Where((l, i) => rep.Rows[i].Tone == ComplianceChecker.ToneBad)
+                          .Any(l => l.StatusText != "请到窗口核实" || string.IsNullOrWhiteSpace(l.Hint)))
+                throw new Exception("违规项未提示到窗口核实");
+            var html = PatientBillExplain.BuildHtml(bill);
+            if (!html.Contains("@media print") || !html.Contains("患者费用解释单") || !html.Contains("骨伤科"))
+                throw new Exception("打印样式或抬头缺失");
+            if (html.Contains("<b>张三</b>") || !html.Contains("&lt;b&gt;张三&lt;/b&gt;"))
+                throw new Exception("患者姓名未转义（HTML 注入风险）");
+            d($"解释单 {bill.Lines.Count} 项 ¥{bill.TotalAmount} · 需核实 {bill.WarningCount} 项 · A4 打印 HTML 与转义通过");
+        });
+
+        // 首次上手引导：只显示一次 / 落盘往返 / Suppress 只内存关闭且不写盘
+        Check("首次上手引导（只显示一次 / 落盘往返 / Suppress 不写盘）", d =>
+        {
+            var origRoot = AppPaths.Root;
+            var tmp = Path.Combine(Path.GetTempPath(), "dip3-guide-" + Guid.NewGuid().ToString("N")[..8]);
+            var file = Path.Combine(tmp, "data", "first-run-guide.json");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                AppPaths.SetRoot(tmp);
+                FirstRunGuideStore.Shared.UseFile(file);
+
+                if (!FirstRunGuideStore.Shared.ShouldShow())
+                    throw new Exception("首次启动应显示引导");
+                FirstRunGuideStore.Shared.MarkShown();
+                if (FirstRunGuideStore.Shared.ShouldShow())
+                    throw new Exception("标记后不应再显示引导");
+                if (!File.Exists(file)) throw new Exception("引导标记文件未落盘");
+                var saved = Js.ReadJsonFile<FirstRunGuideFile>(file);
+                if (saved?.Shown != true || string.IsNullOrWhiteSpace(saved.ShownAt))
+                    throw new Exception("引导标记内容不完整");
+                FirstRunGuideStore.Shared.UseFile(file);
+                if (FirstRunGuideStore.Shared.ShouldShow())
+                    throw new Exception("新实例读回后仍重复显示引导");
+
+                // Suppress：诊断 / 自检只内存关闭，不写标记文件
+                File.Delete(file);
+                FirstRunGuideStore.Shared.UseFile(file);
+                FirstRunGuideStore.Shared.Suppress();
+                if (FirstRunGuideStore.Shared.ShouldShow())
+                    throw new Exception("Suppress 后不应显示引导");
+                FirstRunGuideStore.Shared.MarkShown();
+                if (File.Exists(file)) throw new Exception("Suppress 不应写标记文件");
+                d($"首次引导只显示一次 · 落盘 {saved.ShownAt} · Suppress 不写盘");
+            }
+            finally
+            {
+                AppPaths.SetRoot(origRoot);
+                FirstRunGuideStore.Shared.UseFile(AppPaths.FirstRunGuideFile);
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        });
+
         // 单条分组历史：去重 / 最新在前 / 上限 50 / 落盘往返 / 点历史一键回填并重新分组
         Check("单条分组历史（去重最新在前 / 上限 50 / 落盘往返 / 一键回填并重新分组）", d =>
         {
@@ -1379,6 +1495,56 @@ internal static class SelfTest
             finally { win.Close(); }
         });
 
+        // 我的常用收藏夹 + 速查历史：跨五库收藏 / 去重切换 / 空搜索展示 / 最近搜索 / 落盘往返
+        Check("我的常用收藏夹 + 速查历史（跨五库收藏 / 去重 / 空搜索展示 / 最近搜索 / 落盘往返）", d =>
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "dip3-qfav-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tmp);
+            var favFile = Path.Combine(tmp, "quick-favorites.json");
+            var histFile = Path.Combine(tmp, "quick-history.json");
+            try
+            {
+                var fav = new QuickFavoritesStore(); fav.UseFile(favFile);
+                var hist = new QuickHistoryStore(); hist.UseFile(histFile);
+                var h1 = QuickSearch.Search(App.State, "心脏移植").Hits.First(h => h.Lib == QuickSearch.LibDezhou);
+                var h2 = QuickSearch.Search(App.State, "纱布").Hits.First(h => h.Lib == QuickSearch.LibWuhao);
+                if (!fav.Toggle(h1) || fav.Count != 1) throw new Exception("首次收藏失败");
+                if (fav.Toggle(h1) || fav.Count != 0) throw new Exception("再次点应取消收藏");
+                fav.Toggle(h1); fav.Toggle(h2);
+                if (fav.Toggle(h1) || fav.Count != 1) throw new Exception($"再次收藏应取消且只余 1 条，实得 {fav.Count}");
+                if (!fav.Toggle(h1) || fav.Count != 2) throw new Exception($"重新收藏应回到 2 条，实得 {fav.Count}");
+                var fav2 = new QuickFavoritesStore(); fav2.UseFile(favFile);
+                if (fav2.Count != 2 || fav2.Items.Any(x => x.ToHit().Icon == "?"))
+                    throw new Exception("收藏落盘往返或图标还原失败");
+                if (!fav2.Remove(QuickFavorite.From(h2).Key) || fav2.Count != 1)
+                    throw new Exception("按收藏键取消失败");
+
+                hist.Add("心脏移植"); hist.Add("静脉输液"); hist.Add("心脏移植");
+                hist.Add("x");
+                var hist2 = new QuickHistoryStore(); hist2.UseFile(histFile);
+                if (hist2.Queries.Count != 2 || hist2.Queries[0] != "心脏移植")
+                    throw new Exception("最近搜索应去重且最新在前：" + string.Join(",", hist2.Queries));
+
+                var win = new MainWindow { Width = 1440, Height = 900 };
+                try
+                {
+                    win.QuickFavStore.UseFile(favFile);
+                    win.QuickHistStore.UseFile(histFile);
+                    win.PickQuickForTest("");
+                    if (win.QuickHits.Count != 1) throw new Exception($"空搜索应列出 1 条我的常用，实得 {win.QuickHits.Count}");
+                    win.CloseQuickForTest();
+                    win.PickQuickForTest("静脉输液");
+                    var hit = win.QuickHits.First();
+                    if (!win.ToggleFavoriteForTest(hit) || !win.QuickFavStore.Has(hit))
+                        throw new Exception("结果行 ☆ 收藏未生效");
+                    win.CloseQuickForTest();
+                }
+                finally { win.Close(); }
+                d($"收藏 2 库往返 + 去重切换 + 空搜索列出常用 + 最近搜索去重 + 结果行 ☆ 收藏生效");
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        });
+
         // 数据体检 + 本机数据备份 / 迁移：体检覆盖全部数据文件；导出→改动本机→导入还原 →
         // 旧文件被备份 → 篡改包被整体拒绝（SHA-256 校验）
         Check("数据体检 + 本机数据备份/迁移（体检项 / 导出导入还原 / 篡改拒绝 / 旧文件自动备份）", d =>
@@ -1464,6 +1630,59 @@ internal static class SelfTest
             finally
             {
                 AppPaths.SetRoot(origRoot);
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        });
+
+        // 数据更新差异摘要：增量落库后自动记录「本次改了哪几条」
+        Check("数据更新差异摘要（数据文件 / 解读辅导增量 / 落盘往返 / 上限 20 / 通知文本）", d =>
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "dip3-diff-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tmp);
+            var file = Path.Combine(tmp, "update-diff.json");
+            var shared = UpdateDiffDigestStore.Shared;
+            shared.UseFile(file);
+            try
+            {
+                var staged = new List<(string RelPath, string Label)>
+                {
+                    ("data/dezhou-price.json", "德州市物价"),
+                    ("data/wuhao.json", "基本物耗指引"),
+                };
+                var dataEntry = UpdateDiffDigestStore.RecordData(staged,
+                    new List<string> { "德州市物价" },
+                    new List<string> { "基本物耗指引（被占用）" }, "20261225-100000");
+                if (dataEntry.Lines.Count != 2 || dataEntry.Lines[0].Change != "更新" || dataEntry.Lines[1].Change != "失败")
+                    throw new Exception("数据更新差异明细不对：" + string.Join(",", dataEntry.Lines.Select(l => l.Change)));
+                if (!dataEntry.FormatText().Contains("德州市物价") || !dataEntry.FormatText().Contains("失败"))
+                    throw new Exception("差异通知文本缺明细");
+
+                var jiedu = UpdateDiffDigestStore.RecordJiedu(new JieduCheckResult
+                {
+                    RemoteHash = "h", RemoteIssues = new List<int> { 13 }, LocalTotal = 220, RemoteTotal = 223,
+                    Added = new List<JieduItem> { new() { Issue = 14, No = 1, Q = "新增问题" } },
+                    Updated = new List<JieduItem> { new() { Issue = 13, No = 2, Q = "修订问题" } },
+                    Removed = new List<JieduItem> { new() { Issue = 12, No = 3, Q = "官方删除问题" } },
+                });
+                if (jiedu.Lines.Count != 3 || jiedu.Lines[0].Change != "新增" || jiedu.Lines[1].Change != "修订"
+                    || !jiedu.Lines[2].Change.Contains("官方已删"))
+                    throw new Exception("解读辅导差异分类错");
+                if (!jiedu.Lines.Any(l => l.Name.Contains("新增问题")))
+                    throw new Exception("解读辅导差异缺条目名");
+
+                var checkReload = new UpdateDiffDigestStore(); checkReload.UseFile(file);
+                if (!checkReload.Entries.Any(e => e.Title.Contains("数据更新")) || !checkReload.Entries.Any(e => e.Title.Contains("解读辅导")))
+                    throw new Exception("落盘往返丢了数据或解读差异");
+                for (var i = 0; i < 25; i++)
+                    shared.Add(new UpdateDiffEntry { Title = "测试 " + i, Summary = "s" });
+                var reloaded = new UpdateDiffDigestStore(); reloaded.UseFile(file);
+                if (reloaded.Count != UpdateDiffDigestStore.MaxEntries)
+                    throw new Exception($"差异摘要上限应为 {UpdateDiffDigestStore.MaxEntries}，实得 {reloaded.Count}");
+                d($"数据更新（更新/失败）+ 解读辅导（新增/修订/官方已删）+ 落盘往返 {reloaded.Count} 条上限 + 通知文本");
+            }
+            finally
+            {
+                shared.UseFile(null);
                 try { Directory.Delete(tmp, true); } catch { }
             }
         });
@@ -1926,6 +2145,53 @@ internal static class SelfTest
                 || !mdBlocks.Any(b => b.Kind == "bullet" && b.Text.Contains("[P1]")))
                 throw new Exception("Markdown 标题未识别为标题块：" + string.Join("|", mdBlocks.Select(b => b.Kind + ":" + b.Text)));
             d("英文思考 / Evidence 复述 / think 标签均不展示，Markdown 星号与 # 标题已转成真正的标题块，中文结论与 [G]/[P] 编号保留");
+        });
+
+        Check("物价解读 AI·多项目对比与合规整改说明（对比篮 / [P#] 与 [C#] 证据 / 地区口径）", d =>
+        {
+            var cfg = PriceAiSettingsStore.Normalize(PriceAiSettingsStore.Current);
+            var items = App.State.Dezhou.Items.Where(x => x.Kind == "main" && !string.IsNullOrWhiteSpace(x.Name))
+                                              .Take(2).ToList();
+            if (items.Count < 2) throw new Exception("物价库不足 2 条主项目，无法验证对比");
+            var cmp = PriceAiCompare.BuildForCompare(App.State, items, cfg);
+            if (!cmp.Evidences.Any(e => e.Tag == "P1") || !cmp.Evidences.Any(e => e.Tag == "P2"))
+                throw new Exception("多项目对比缺 [P1]/[P2] 证据");
+            if (cmp.Evidences.GroupBy(e => e.Tag).Any(g => g.Count() > 1))
+                throw new Exception("对比证据编号重复");
+            if (cmp.Question.Contains(items[0].Name) && cmp.Question.Contains(items[1].Name)
+                && !cmp.SystemPrompt.Contains("能否同时收费"))
+                throw new Exception("对比提示词缺「能否同时收费」约束");
+            if (!cmp.SystemPrompt.Contains("严禁输出英文思考") || !cmp.SystemPrompt.Contains("只输出最终回答"))
+                throw new Exception("对比提示词缺防思维链约束");
+            var bjCfg = PriceAiSettingsStore.Normalize(new PriceAiSettings { Region = "北京" });
+            var bjCmp = PriceAiCompare.BuildForCompare(App.State, items, bjCfg);
+            if (!bjCmp.SystemPrompt.Contains("禁止报出任何金额"))
+                throw new Exception("非德州对比未禁止报金额");
+
+            var rep = ComplianceChecker.Check(
+                "磁共振（MR）平扫\t1\t500\n一次性输液器\t2\t6\n换药费（小）\t1\t18",
+                "3", App.State.Wuhao, App.State.Dezhou);
+            var fix = PriceAiCompare.BuildForCompliance(rep, cfg);
+            var cs = fix.Evidences.Where(e => e.Tag.StartsWith("C")).ToList();
+            var problems = rep.Bad + rep.Deduct + rep.Check;
+            if (cs.Count != problems) throw new Exception($"整改说明证据 {cs.Count} ≠ 问题行 {problems}");
+            if (cs.Any(e => !e.Text.Contains("依据：") || !e.Text.Contains("处理建议：")))
+                throw new Exception("整改说明证据缺依据原文或处理建议");
+            if (!fix.SystemPrompt.Contains("整改说明") || !fix.SystemPrompt.Contains("只输出最终回答"))
+                throw new Exception("整改说明提示词约束不足");
+
+            var win = new PriceAiWindow(App.State);
+            try
+            {
+                win.DiagAddToBasket(items[0]);
+                win.DiagAddToBasket(items[0]);
+                win.DiagAddToBasket(items[1]);
+                var (cnt, question) = win.DiagBasket();
+                if (cnt != 2 || !question.Contains(items[0].Name) || !question.Contains(items[1].Name))
+                    throw new Exception($"对比篮去重或提问组装错：{cnt} / {question}");
+            }
+            finally { win.Close(); }
+            d($"对比篮 2 条 [P1]/[P2] + 指南/解读佐证 · 非德州禁报金额 · 整改说明 {cs.Count} 条 [C#] 证据含依据与建议");
         });
 
         Check("物价解读 AI·追问消解（指代词识别 / 承接上文项目 / 不污染普通提问）", d =>
@@ -3968,6 +4234,17 @@ internal static class SelfTest
                     throw new Exception($"非白名单标识不该解析出路径：{bad}");
 
             if (DataCatalog.LocalPath("mappings") == null) throw new Exception("白名单内的标识应能解析出路径");
+            foreach (var priv in new[]
+                     {
+                         "data/price-ai.json", "data/group-history.json", "data/quick-favorites.json",
+                         "data/quick-history.json", "data/update-diff.json", "data/first-run-guide.json",
+                     })
+            {
+                if (!DataCatalog.PrivateRelPaths.Contains(priv))
+                    throw new Exception($"本机私有文件未登记隔离：{priv}");
+                if (DataCatalog.Specs.Any(x => x.RelPath == priv))
+                    throw new Exception($"本机私有文件混进分发白名单：{priv}");
+            }
 
             d($"{DataCatalog.Specs.Count} 个可分发文件 · {DataCatalog.PrivateRelPaths.Count} 个本机私有文件已隔离 · 越界标识一律不解析");
         });
@@ -5918,6 +6195,52 @@ internal static class SelfTest
             d($"{rows.Count:N0} 行逐行对码 · 19 列表头一致 · 涨跌符号正确 · 汇总表单独对账 · {name}");
         });
 
+        // 物价变更「本院受影响清单」：按级别与变更类型筛选 + 三表导出（通知摘要 / 受影响清单 / 按类别汇总）
+        Check("物价变更本院受影响清单（按级别与涨跌筛选 / 通知摘要 / 按类别汇总 / 三表导出）", d =>
+        {
+            var dz = App.State.Dezhou;
+            var all3 = DezhouImpactExport.Filter(dz, "3", DezhouImpactExport.ChangeAll);
+            var up3 = DezhouImpactExport.Filter(dz, "3", DezhouImpactExport.ChangeUp);
+            var down3 = DezhouImpactExport.Filter(dz, "3", DezhouImpactExport.ChangeDown);
+            var fresh = DezhouImpactExport.Filter(dz, "3", DezhouImpactExport.ChangeNew);
+            var cancel = DezhouImpactExport.Filter(dz, "3", DezhouImpactExport.ChangeCancel);
+            if (all3.Count == 0) throw new Exception("三级受影响清单为空");
+            if (all3.Count != up3.Count + down3.Count + fresh.Count + cancel.Count)
+                throw new Exception("全部变化 ≠ 涨价 + 降价 + 纯新增 + 仅作废对照");
+            if (up3.Any(r => r.Delta <= 0) || down3.Any(r => r.Delta >= 0))
+                throw new Exception("涨价/降价与差额符号不一致");
+            if (fresh.Any(r => r.ChangeType != "纯新增") || cancel.Any(r => r.ChangeType != "仅作废对照"))
+                throw new Exception("纯新增 / 仅作废对照分类错");
+            if (DezhouImpactExport.Filter(dz, "3", DezhouImpactExport.ChangeFlat).Any(r => r.ChangeType != "持平"))
+                throw new Exception("持平筛选错");
+
+            var all2 = DezhouImpactExport.Filter(dz, "2", DezhouImpactExport.ChangeAll);
+            if (all2.Count == 0 || all2.Any(r => r.LevelName != "二级" || r.LevelName == "三级"))
+                throw new Exception("切换本院级别后条目级别标识不对");
+            var both = all3.Where(r => r.Delta.HasValue).Join(all2.Where(r => r.Delta.HasValue),
+                r => r.NewCode + "|" + r.OldCode, r => r.NewCode + "|" + r.OldCode,
+                (a, b) => (a, b)).ToList();
+            if (both.Count == 0 || both.All(x => x.a.Delta == x.b.Delta))
+                throw new Exception("二级差额应与三级不同（说明级别没生效）");
+
+            var bytes = DezhouImpactExport.Build(up3, "3", DezhouImpactExport.ChangeUp,
+                "本院", "骨伤科", "2026-12-25 10:00");
+            var wb = ExcelUtil.Open(bytes);
+            var names = Enumerable.Range(0, wb.NumberOfSheets).Select(i => wb.GetSheetName(i)).ToList();
+            if (!names.SequenceEqual(new[] { "通知摘要", "受影响清单", "按类别汇总" }))
+                throw new Exception("受影响清单工作表不对：" + string.Join(",", names));
+            var summary = string.Join("|", ExcelUtil.ReadAoa(wb.GetSheet("通知摘要")).Select(r => string.Join(" ", r)));
+            if (!summary.Contains(up3.Count.ToString())) throw new Exception("通知摘要未写受影响合计");
+            var data = ExcelUtil.ReadAoa(wb.GetSheet("受影响清单"));
+            if (data.Count != up3.Count + 1 || data[0].Count != 14)
+                throw new Exception($"受影响清单应 {up3.Count} 行 × 14 列，实得 {data.Count - 1} 行 × {data[0].Count} 列");
+            var byCat = ExcelUtil.ReadAoa(wb.GetSheet("按类别汇总"));
+            var catSum = byCat.Skip(1).Sum(r => Convert.ToInt32(r[1]));
+            if (catSum != up3.Count) throw new Exception($"按类别汇总 {catSum} ≠ 受影响 {up3.Count}");
+
+            d($"三级受影响 {all3.Count}（涨 {up3.Count}/降 {down3.Count}/新增 {fresh.Count}/作废 {cancel.Count}）· 二级口径生效 · 三表导出逐项对账");
+        });
+
         Check("自更新：真实执行 apply.ps1 替换文件 + 重启 + 清理", d =>
         {
             // 回归：apply.ps1 里 [IO.File]::Replace($tmp,$dest,$null) 的 $null 会被 PowerShell
@@ -6123,6 +6446,296 @@ internal static class SelfTest
             if (tinyWin.Width != 380 || tinyWin.Height != 240)
                 throw new Exception($"小弹窗不应被放大：{tinyWin}");
             d($"1920 保持 1300×870 · 1024×728→{small} · 800×560→{tiny} · 小弹窗原尺寸");
+        });
+
+        // ================= 二十一、医保支付目录（32号）× 医保药品目录（33号） =================
+        Head("二十一、医保支付目录（德医保发〔2026〕32号）× 医保药品目录（德医保发〔2026〕33号）");
+
+        Check("32号医疗服务项目支付目录（3888 条入库 / 甲乙类与先自付 / 过渡期 / 与物价库双轨比对）", d =>
+        {
+            var pay = App.State.Pay;
+            if (pay == null || !pay.HasData) throw new Exception("支付目录未载入（data/dezhou-pay.json）");
+            if (pay.Items.Count != 3888) throw new Exception($"支付目录应有 3888 条，实得 {pay.Items.Count}");
+            if (pay.Items.Select(x => x.Code).Distinct().Count() != pay.Items.Count)
+                throw new Exception("支付目录存在重复编码");
+            if (!pay.Meta.Doc.Contains("2026〕32号") || pay.Meta.Exec != "2027-01-01")
+                throw new Exception($"支付目录文号 / 执行日期不对：{pay.Meta.Doc} / {pay.Meta.Exec}");
+
+            var st = pay.Stat();
+            if (st.Covered != 3257 || st.NotCovered != 631)
+                throw new Exception($"医保支付 是/否 计数不对：{st.Covered}/{st.NotCovered}");
+            if (st.Jia != 2046 || st.Yi != 1199 || st.Capped != 12)
+                throw new Exception($"甲乙类 / 限额计数不对：甲 {st.Jia} 乙 {st.Yi} 限额 {st.Capped}");
+            if (st.Transition != 24) throw new Exception($"过渡期条数不对：{st.Transition}");
+
+            var heart = pay.Find("013317000010000") ?? throw new Exception("按编码查不到心脏移植术");
+            if (heart.Name != "心脏移植术" || heart.PayClass != "乙"
+                || !heart.SelfPay.Contains("职工5%") || !heart.SelfPay.Contains("居民20%"))
+                throw new Exception($"心脏移植术支付口径不对：{heart.Name}/{heart.PayClass}/{heart.SelfPay}");
+            if (!heart.Covered || heart.Transition || heart.Capped || !heart.Summary.Contains("乙类"))
+                throw new Exception($"心脏移植术应为乙类非过渡期：{heart.Summary}");
+
+            var tran = pay.Find("013317000010100") ?? throw new Exception("按编码查不到心脏移植术-异种器官(扩展)");
+            if (tran.Covered || !tran.Transition || !tran.Summary.Contains("过渡期"))
+                throw new Exception($"过渡期项目判定不对：{tran.Covered}/{tran.Transition}/{tran.Summary}");
+
+            var hit = pay.Search("心脏移植");
+            if (hit.Count < 4 || hit[0].Code != "013317000010000" || hit[0].Name != "心脏移植术")
+                throw new Exception($"按名称检索「心脏移植」结果不对：{hit.Count} 条，首条 {hit.FirstOrDefault()?.Code}");
+
+            // 双轨比对：与物价库按 15 位编码精确 join，互不覆盖，只把「口径不一致」单独列出
+            var diff = pay.Compare(App.State.Dezhou.Items);
+            if (diff.Matched != 3825 || diff.PayOnly.Count != 63 || diff.PriceOnly.Count != 55 || diff.Conflicts.Count != 160)
+                throw new Exception($"双库比对不对：匹配 {diff.Matched} 支付独有 {diff.PayOnly.Count} 物价独有 {diff.PriceOnly.Count} 口径冲突 {diff.Conflicts.Count}");
+            if (diff.Conflicts.Any(c => c.Pay == null || c.Price == null))
+                throw new Exception("口径冲突清单里有空条目");
+
+            d($"3888 条 · 支付 3257/不付 631 · 甲 {st.Jia}/乙 {st.Yi}/限额 {st.Capped}/过渡期 {st.Transition} · 心脏移植术 乙类 职工5% 居民20% · 对物价匹配 {diff.Matched}，口径冲突 {diff.Conflicts.Count}");
+        });
+
+        Check("33号医保药品目录（3331 品种 / 885 饮片 / 28 商保创新药 / 4 过渡期药 / 政策要点）", d =>
+        {
+            var drug = App.State.Drug;
+            if (drug == null || !drug.HasData) throw new Exception("药品目录未载入（data/drug-catalog.json）");
+            var st = drug.Stat();
+            if (st.Total != 3331) throw new Exception($"品种数应为 3331，实得 {st.Total}");
+            if (st.West != 1472 || st.Tcm != 1328 || st.Negotiated != 515 || st.Bidding != 16)
+                throw new Exception($"四部分条数不对：西药 {st.West} 中成药 {st.Tcm} 谈判 {st.Negotiated} 竞价 {st.Bidding}");
+            if (st.Jia != 622 || st.Yi != 2709) throw new Exception($"甲乙类计数不对：甲 {st.Jia} 乙 {st.Yi}");
+            if (st.Variants != 667) throw new Exception($"剂型变体应为 667，实得 {st.Variants}");
+            if (st.DualChannel != 813 || st.Restricted != 730)
+                throw new Exception($"双通道 / 限定支付范围计数不对：{st.DualChannel}/{st.Restricted}");
+            var bare = drug.Decoctions.Count(x => x.SingleNoPay);
+            if (st.Decoctions != 885 || bare != 112)
+                throw new Exception($"饮片 885 / □ 单味不付 112 不对：{st.Decoctions}/{bare}");
+            if (st.DecoctionExcluded != 32) throw new Exception($"不得纳入饮片应为 32，实得 {st.DecoctionExcluded}");
+            if (st.Commercial != 28 || st.Transition != 4)
+                throw new Exception($"商保创新药 28 / 过渡期 4 不对：{st.Commercial}/{st.Transition}");
+            if (drug.Items.Count(x => x.Std == "*") != 372)
+                throw new Exception($"支付标准为 * 的应为 372 条，实得 {drug.Items.Count(x => x.Std == "*")}");
+
+            // 抽样：阿卡波糖（甲类 0%）、丁香（□ 单味不付）、商保创新药、过渡期药
+            var aka = drug.FindExact("阿卡波糖") ?? throw new Exception("查不到阿卡波糖");
+            if (aka.PayClass != "甲" || aka.Staff != "0" || aka.Resident != "0" || aka.Section != "west")
+                throw new Exception($"阿卡波糖口径不对：{aka.PayClass}/{aka.Staff}/{aka.Resident}/{aka.Section}");
+            var ding = drug.FindDecoction("丁香") ?? throw new Exception("查不到饮片丁香");
+            if (!ding.SingleNoPay || ding.Seq != 3) throw new Exception($"丁香应标注 □（单味不付）：{ding.Mark}/{ding.Seq}");
+            // 「丁香（饮片）」带修饰也能认出；「丁香」本身不能把成药「六味丁香片」当成饮片
+            if (drug.FindDecoction("丁香（饮片）")?.Name != "丁香") throw new Exception("带「（饮片）」修饰的饮片名没认出");
+            if (drug.FindExact("六味丁香片") == null) throw new Exception("成药「六味丁香片」应精确命中品种");
+            var comm = drug.FindCommercial("注射用维拉苷酶β") ?? throw new Exception("查不到商保创新药 注射用维拉苷酶β");
+            if (comm.Insured) throw new Exception("商保创新药不应由基本医保支付");
+            if (!drug.IsTransition("贝前列素钠缓释片")) throw new Exception("贝前列素钠缓释片 应为过渡期药");
+            if (drug.FindTransition("贝前列素钠缓释片").Until != "2027-06-30") throw new Exception("过渡期截止日不对");
+
+            // 政策要点：10 条规则 + 4 个过渡期药 + 文号
+            if (drug.Policy.Rules.Count != 10 || drug.Policy.Meta.Doc.Length == 0 || drug.Policy.TransitionDrugs.Count != 4)
+                throw new Exception($"政策要点不完整：规则 {drug.Policy.Rules.Count} / 文号 {drug.Policy.Meta.Doc} / 过渡期 {drug.Policy.TransitionDrugs.Count}");
+
+            d($"3331 品种（西药 {st.West}/中成药 {st.Tcm}/谈判 {st.Negotiated}/竞价 {st.Bidding}）· 甲 {st.Jia}/乙 {st.Yi} · 变体 {st.Variants} · 双通道 {st.DualChannel} · 限定 {st.Restricted} · 饮片 {st.Decoctions}（□ {bare}）· 不得纳入 {st.DecoctionExcluded} · 商保 {st.Commercial} · 过渡期 {st.Transition} · 政策 {drug.Policy.Rules.Count} 条");
+        });
+
+        Check("合规自查叠加 32/33 号口径（甲乙类先自付 / 不予支付降级 / 过渡期 / 药品与饮片行）", d =>
+        {
+            var w = App.State.Wuhao; var dz = App.State.Dezhou; var pay = App.State.Pay; var drug = App.State.Drug;
+            var text = string.Join("\n", new[]
+            {
+                "心脏移植术\t1\t19000",                  // 0 乙类 职工5% 居民20%
+                "小肠移植术\t1\t4000",                    // 1 支付目录：医保基金不予支付
+                "心脏移植术-异种器官(扩展)\t1\t19000",    // 2 过渡期
+                "阿卡波糖\t1\t30",                        // 3 目录品种·甲类
+                "注射用维拉苷酶β\t1\t1000",               // 4 商保创新药
+                "丁香\t1\t1",                             // 5 饮片 □ 单味不付
+                "贝前列素钠缓释片\t1\t10",                // 6 过渡期药品
+                "完全编造项目XYZ\t1\t10",                 // 7 未识别
+            });
+            var rep = ComplianceChecker.Check(text, "3", w, dz, pay, drug);
+            if (rep.Total != 8) throw new Exception($"应有 8 行，实得 {rep.Total}");
+            ComplianceRow At(int i) => rep.Rows[i];
+
+            var r0 = At(0);
+            if (r0.Name != "心脏移植术" || r0.PayText != "乙类" || r0.Tone != ComplianceChecker.ToneOk)
+                throw new Exception($"心脏移植术应通过并标乙类：{r0.Name}/{r0.PayText}/{r0.Tone}/{r0.Verdict}");
+            if (!r0.Basis.Contains("32号") || !r0.Basis.Contains("先自付"))
+                throw new Exception("乙类项目依据里应写明 32 号支付目录与先自付比例：" + r0.Basis);
+
+            var r1 = At(1);
+            if (r1.Name != "小肠移植术" || r1.PayText != "医保不予支付" || r1.Tone != ComplianceChecker.ToneInfo)
+                throw new Exception($"不予支付项目应降为提示并标全自费：{r1.Name}/{r1.PayText}/{r1.Tone}/{r1.Verdict}");
+            if (!r1.Title.Contains("医保基金不予支付") || !r1.Note.Contains("32号"))
+                throw new Exception($"不予支付说明缺失：{r1.Title} / {r1.Note}");
+
+            var r2 = At(2);
+            if (!r2.PayText.Contains("过渡期") || !r2.Basis.Contains("过渡期"))
+                throw new Exception($"过渡期项目未标注：{r2.PayText} / {r2.Basis}");
+
+            var r3 = At(3);
+            if (r3.Category != "药品" || r3.Verdict != "甲类" || r3.Tone != ComplianceChecker.ToneOk)
+                throw new Exception($"阿卡波糖应为甲类药品：{r3.Name}/{r3.Category}/{r3.Verdict}/{r3.Tone}");
+            if (!r3.PayText.StartsWith("甲类") || !r3.Basis.Contains("33号"))
+                throw new Exception($"甲类药 PayText / 依据不对：{r3.PayText} / {r3.Basis}");
+
+            var r4 = At(4);
+            if (r4.Verdict != "商保创新药" || r4.Tone != ComplianceChecker.ToneCheck || r4.PayText != "基本医保不予支付")
+                throw new Exception($"商保创新药判定不对：{r4.Name}/{r4.Verdict}/{r4.Tone}/{r4.PayText}");
+
+            var r5 = At(5);
+            if (r5.Category != "中药饮片" || r5.Verdict != "饮片·单味不付" || r5.Tone != ComplianceChecker.ToneCheck)
+                throw new Exception($"丁香应判饮片 □ 单味不付（不能被成药六味丁香片抢走）：{r5.Name}/{r5.Category}/{r5.Verdict}/{r5.Tone}/{r5.PayText}");
+
+            var r6 = At(6);
+            if (r6.Verdict != "过渡期药" || r6.Tone != ComplianceChecker.ToneInfo || !r6.PayText.Contains("2027-06-30"))
+                throw new Exception($"过渡期药判定不对：{r6.Name}/{r6.Verdict}/{r6.Tone}/{r6.PayText}");
+
+            var r7 = At(7);
+            if (r7.Verdict != "未识别" || !r7.Note.Contains("33号"))
+                throw new Exception($"未识别项应说明也查过 33 号药品目录：{r7.Verdict} / {r7.Note}");
+
+            // 向后兼容：不传新库的旧调用行为不变（无医保口径文案、不予支付项目不降级）
+            var old = ComplianceChecker.Check(text, "3", w, dz);
+            if (old.Rows.Any(x => x.HasPayText)) throw new Exception("旧调用（不传支付 / 药品库）不应产生医保口径文案");
+            if (old.Rows[1].Tone != ComplianceChecker.ToneOk) throw new Exception("旧调用下小肠移植术价格一致应仍为通过");
+            if (old.Rows.Count != rep.Rows.Count) throw new Exception("新旧调用行数不一致");
+
+            d("8 行：乙类 / 甲类项目与甲类药通过 · 不予支付降为提示 · 过渡期 ×2 · 商保创新药 · 饮片 □ · 未识别 · 旧调用零影响");
+        });
+
+        Check("患者解释单接入 32/33 号（甲乙类先自付 / 全自费 / 过渡期 / 药品口径转患者口语 / 落款依据）", d =>
+        {
+            var text = string.Join("\n", new[]
+            {
+                "心脏移植术\t1\t19000",
+                "小肠移植术\t1\t4000",
+                "心脏移植术-异种器官(扩展)\t1\t19000",
+                "阿卡波糖\t1\t30",
+                "注射用维拉苷酶β\t1\t1000",
+                "丁香\t1\t1",
+            });
+            var pay = App.State.Pay;
+            var rep = ComplianceChecker.Check(text, "3", App.State.Wuhao, App.State.Dezhou, pay, App.State.Drug);
+            var bill = PatientBillExplain.Build(rep, App.State.Dezhou, "张三", "骨伤科", "2027-01-05", pay);
+            if (bill.Lines.Count != 6) throw new Exception($"解释单应 6 行，实得 {bill.Lines.Count}");
+            string Pay(int i) => bill.Lines[i].PayText;
+            if (!Pay(0).Contains("乙类") || !Pay(0).Contains("职工5%"))
+                throw new Exception($"乙类项目解释口语不对：{Pay(0)}");
+            if (!Pay(1).Contains("全自费")) throw new Exception($"不予支付项目应付费前告知全自费：{Pay(1)}");
+            if (!Pay(2).Contains("过渡期")) throw new Exception($"过渡期项目解释不对：{Pay(2)}");
+            if (!Pay(3).Contains("甲类")) throw new Exception($"甲类药解释不对：{Pay(3)}");
+            if (!Pay(4).Contains("商保")) throw new Exception($"商保创新药解释不对：{Pay(4)}");
+            if (!Pay(5).Contains("饮片")) throw new Exception($"饮片解释不对：{Pay(5)}");
+            var html = PatientBillExplain.BuildHtml(bill);
+            if (!html.Contains("32号") || !html.Contains("33号"))
+                throw new Exception("解释单落款应写明 32 号支付目录与 33 号药品目录依据");
+
+            d("乙类先自付 / 全自费 / 过渡期 / 甲类 / 商保 / 饮片 6 种口径均转患者口语 · 落款含 32/33 号依据");
+        });
+
+        Check("全局速查扩到七库（医保支付目录 / 医保药品目录）+ 医保药品页（五页签 / 检索 / 定位 / 导航）", d =>
+        {
+            // ① 速查引擎：33 号药品（复方硼砂 甲类）与 32 号支付目录（心脏移植术编码直查）
+            var r = QuickSearch.Search(App.State, "复方硼砂");
+            if (!r.Counts.TryGetValue(QuickSearch.LibDrug, out var dn) || dn == 0)
+                throw new Exception("速查没有命中医保药品目录「复方硼砂」");
+            var dh = r.Hits.First(h => h.Lib == QuickSearch.LibDrug);
+            if (!dh.Title.Contains("复方硼砂") || dh.Icon != "药" || dh.LibLabel != "医保药品目录")
+                throw new Exception($"药品命中条目不完整：{dh.Title}/{dh.Icon}/{dh.LibLabel}");
+            if (!dh.Sub.Contains("甲类")) throw new Exception("复方硼砂应标甲类：" + dh.Sub);
+
+            var rp = QuickSearch.Search(App.State, "013317000010000");
+            if (!rp.Counts.TryGetValue(QuickSearch.LibPay, out var pn) || pn == 0)
+                throw new Exception("速查没有命中医保支付目录编码 013317000010000");
+            var ph = rp.Hits.First(h => h.Lib == QuickSearch.LibPay);
+            if (ph.Title != "心脏移植术" || ph.Icon != "付" || !ph.Sub.Contains("乙类"))
+                throw new Exception($"支付目录命中不对：{ph.Title}/{ph.Icon}/{ph.Sub}");
+
+            var rd = QuickSearch.Search(App.State, "丁香");
+            var dhit = rd.Hits.FirstOrDefault(h => h.Lib == QuickSearch.LibDrug && h.Extra == "decoction");
+            if (dhit == null || dhit.Title != "丁香" || !dhit.Sub.Contains("□"))
+                throw new Exception("速查饮片「丁香」应标 □ 单味不付：" + (dhit?.Title ?? "无命中"));
+
+            // ② 医保药品页（离屏构造）：五个页签 + 检索 + 定位
+            var v = new DrugCatalogView();
+            v.EnsureLoaded();
+            if (!v.DataReady || v.CurrentTab != "var" || v.TotalRows != 3331)
+                throw new Exception($"目录品种页首屏不对：{v.CurrentTab}/{v.TotalRows}");
+            v.DiagTab("dec");
+            if (v.CurrentTab != "dec" || v.TotalRows != 885) throw new Exception($"饮片页签条数不对：{v.TotalRows}");
+            v.DiagTab("com");
+            if (v.TotalRows != 28) throw new Exception($"商保创新药页签条数不对：{v.TotalRows}");
+            v.DiagTab("tr");
+            if (v.TotalRows != 4) throw new Exception($"过渡期药品页签条数不对：{v.TotalRows}");
+            v.DiagTab("pol");
+            if (v.CurrentTab != "pol") throw new Exception("政策要点页签没切过去");
+
+            v.DiagTab("var");
+            v.DiagQuery("阿卡波糖");
+            var rows = v.DiagRows;
+            if (rows.Count == 0 || rows[0].Name != "阿卡波糖" || rows[0].PayClassText != "甲类")
+                throw new Exception($"检索阿卡波糖首行不对：{rows.FirstOrDefault()?.Name}/{rows.FirstOrDefault()?.PayClassText}");
+            // 「丁香」还会命中成药「六味丁香片」（品种页签优先），所以饮片定位用不撞字的「丁公藤」
+            if (!v.Locate("丁公藤")) throw new Exception("Locate(丁公藤) 应退到饮片页签命中");
+            if (v.CurrentTab != "dec") throw new Exception($"Locate(丁公藤) 后应停在饮片页签，实得 {v.CurrentTab}");
+            if (v.DiagRows.All(x => x.Name != "丁公藤")) throw new Exception("饮片页签首屏没有「丁公藤」");
+            if (!v.Locate("注射用维拉苷酶β")) throw new Exception("Locate(商保创新药) 没命中");
+            if (!v.Locate("贝前列素钠缓释片")) throw new Exception("Locate(过渡期药) 没命中");
+
+            // ③ 主窗导航：第七个入口 NavDrug → 医保药品页可见
+            var win = new MainWindow { Width = 1440, Height = 900 };
+            try
+            {
+                var nav = (RadioButton)win.FindName("NavDrug");
+                if (nav == null) throw new Exception("主窗口没有「医保药品」导航入口");
+                win.DiagOpenPage("drug");
+                if (nav.IsChecked != true) throw new Exception("DiagOpenPage(drug) 没选中导航");
+                var dv = win.DrugViewForTest;
+                if (dv == null || dv.Visibility != Visibility.Visible) throw new Exception("医保药品页没显示");
+                // 真窗口的首次载入排在 Dispatcher 背景优先级上；离屏自检没有消息循环，手动触发（幂等）
+                if (!dv.DataReady) dv.EnsureLoaded();
+                if (dv.CurrentTab != "var" || dv.TotalRows != 3331) throw new Exception($"医保药品页未加载/页签不对：{dv.CurrentTab}/{dv.TotalRows}");
+                if (win.DzViewForTest.Visibility == Visibility.Visible) throw new Exception("切到药品页后物价页应隐藏");
+            }
+            finally { win.Close(); }
+
+            d($"速查七库：药 复方硼砂→{dh.Sub} · 付 心脏移植术→{ph.Sub} · 饮片 丁香→□ · 药品页 3331/885/28/4 五页签与定位正常 · NavDrug 第七入口可用");
+        });
+
+        // 152. 医保药品页：筛选与列按栏目个性化
+        Check("医保药品页筛选 / 列按栏目个性化（品种 8 项类别含栏目切换 · 饮片 3 项口径 · 商保与过渡期收起 · 列随栏目增减）", d =>
+        {
+            var v = new DrugCatalogView();
+            v.EnsureLoaded();
+            if (v.SecCount != 8) throw new Exception($"品种页类别应为 8 项（全部+4类+3切栏目），实得 {v.SecCount}");
+            if (!v.SecShown || !v.ClsShown) throw new Exception("品种页两个下拉都应显示");
+            if (!v.ColDualShown || !v.ColStdShown || v.NoteHeader != "限定支付范围 / 备注")
+                throw new Exception($"品种页列不对：双通道 {v.ColDualShown} · 支付标准 {v.ColStdShown} · 备注表头 {v.NoteHeader}");
+
+            // 品种页点第 6 项「中药饮片」→ 切栏目，筛选与列跟着换
+            v.DiagPickSec(5);
+            if (v.CurrentTab != "dec" || v.TotalRows != 885)
+                throw new Exception($"切栏目失败：{v.CurrentTab}/{v.TotalRows}");
+            if (v.SecCount != 3 || v.ClsShown)
+                throw new Exception($"饮片页筛选应为 3 项口径且收起支付类别：{v.SecCount}/{v.ClsShown}");
+            if (v.ColDualShown || v.ColStdShown || v.NoteHeader != "备注")
+                throw new Exception($"饮片页列不对：双通道 {v.ColDualShown} · 支付标准 {v.ColStdShown} · 备注表头 {v.NoteHeader}");
+            if (!v.SecText.Contains("全部饮片")) throw new Exception("饮片页默认口径不对：" + v.SecText);
+
+            // 饮片口径筛选：□ 单味不付 112 / 其余 773
+            v.DiagPickSec(2);
+            if (v.TotalRows != 112) throw new Exception($"□ 单味不付应为 112，实得 {v.TotalRows}");
+            v.DiagPickSec(1);
+            if (v.TotalRows != 773) throw new Exception($"基金予以支付应为 773，实得 {v.TotalRows}");
+
+            // 商保创新药 / 过渡期药品：没有可筛维度，两个下拉都收起
+            v.DiagTab("com");
+            if (v.SecShown || v.ClsShown || v.TotalRows != 28)
+                throw new Exception($"商保页不对：下拉 {v.SecShown}/{v.ClsShown} · {v.TotalRows}");
+            v.DiagTab("tr");
+            if (v.SecShown || v.ClsShown || v.TotalRows != 4 || !v.ColStdShown || v.ColDualShown)
+                throw new Exception($"过渡期页不对：下拉 {v.SecShown}/{v.ClsShown} · {v.TotalRows} · 支付标准 {v.ColStdShown} · 双通道 {v.ColDualShown}");
+            v.DiagTab("var");
+            if (v.SecCount != 8 || v.TotalRows != 3331) throw new Exception("切回品种页未复原");
+
+            d("品种 8 项类别（4 类 + 3 切栏目）· 饮片 3 项口径（□ 112 / 其余 773）· 商保与过渡期收起 · 列随栏目增减");
         });
 
         // ================= 汇总 =================

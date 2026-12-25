@@ -1,9 +1,11 @@
 using System;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Dip3Grouper;
+using Microsoft.Win32;
 
 namespace Dip3GrouperApp.Desktop;
 
@@ -32,6 +34,8 @@ public partial class CompliancePanel : UserControl
     private string _mode = "list";
     private bool _listShown;
     private bool _pathShown;
+    private ComplianceReport _report;
+    private string _sourceName = "";
 
     /// <summary>收起抽屉</summary>
     public event EventHandler CloseRequested;
@@ -127,9 +131,134 @@ public partial class CompliancePanel : UserControl
         EmptyPanel.Visibility = Visibility.Visible;
         TxtErr.Visibility = Visibility.Collapsed;
         _listShown = false;
+        _report = null;
+        _sourceName = "";
+        BtnExport.IsEnabled = false;
+        BtnAiFix.IsEnabled = false;
+        BtnPatient.IsEnabled = false;
         ShowDetail(null);
         TxtInput.Focus();
     }
+
+    /// <summary>导入 HIS / Excel 收费明细：自动识别列后填入输入框并立刻自查。</summary>
+    private void OnImportExcel(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择收费明细（Excel）",
+            Filter = "Excel 明细|*.xlsx;*.xls",
+            DefaultExt = ".xlsx",
+            CheckFileExists = true,
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var bytes = File.ReadAllBytes(dlg.FileName);
+            var text = ComplianceExcel.ToLinesText(bytes);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowError("这个表里没读到明细行：请确认首个工作表含「项目名称 / 数量 / 金额」列。");
+                return;
+            }
+            _sourceName = Path.GetFileName(dlg.FileName);
+            TxtInput.Text = text;
+            RunList();
+            TxtStatus.Text = $"已导入 {_sourceName} · {ComplianceChecker.ParseLines(text).Count} 条明细";
+        }
+        catch (Exception ex)
+        {
+            ShowError("导入失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>导出整改清单：汇总 + 问题行（含依据原文与处理建议）+ 全量结果。</summary>
+    private void OnExportReport(object sender, RoutedEventArgs e)
+    {
+        if (_report == null || _report.Total == 0) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "导出收费合规整改清单",
+            Filter = "Excel 文件|*.xlsx",
+            DefaultExt = ".xlsx",
+            FileName = "收费合规整改清单_" + DateTime.Now.ToString("yyyyMMdd_HHmm"),
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var bytes = ComplianceExcel.BuildReport(_report, _sourceName,
+                DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            File.WriteAllBytes(dlg.FileName, bytes);
+            MessageBox.Show($"已导出 {_report.Total} 条结果（整改清单 {_report.Bad + _report.Deduct + _report.Check} 条）。",
+                "导出完成", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            ShowError("导出失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>生成患者费用解释单（A4 打印友好 HTML，保存后用默认浏览器打开即可打印/存 PDF）。</summary>
+    private void OnPatientBill(object sender, RoutedEventArgs e)
+    {
+        if (_report == null || _report.Total == 0) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "保存患者费用解释单",
+            Filter = "网页文件|*.html",
+            DefaultExt = ".html",
+            FileName = "患者费用解释单_" + DateTime.Now.ToString("yyyyMMdd_HHmm"),
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var bill = PatientBillExplain.Build(_report, _st.Dezhou, "", "", "", _st.Pay);
+            File.WriteAllText(dlg.FileName, PatientBillExplain.BuildHtml(bill),
+                new System.Text.UTF8Encoding(false));
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dlg.FileName)
+                { UseShellExecute = true });
+            }
+            catch { /* 浏览器打不开不影响文件已保存 */ }
+            TxtStatus.Text = $"已生成患者解释单 {bill.Lines.Count} 项 · 需核实 {bill.WarningCount} 项";
+        }
+        catch (Exception ex) { ShowError("生成解释单失败：" + ex.Message); }
+    }
+
+    /// <summary>诊断入口：生成当前自查结果的患者解释单 HTML（供自检）。</summary>
+    internal string DiagPatientHtml() => _report == null
+        ? ""
+        : PatientBillExplain.BuildHtml(PatientBillExplain.Build(_report, _st.Dezhou, "", "", "", _st.Pay));
+
+    /// <summary>把当前自查的问题行交给已配置的模型生成整改说明（弹窗内走同一套证据与排版）。</summary>
+    private void OnAiFix(object sender, RoutedEventArgs e)
+    {
+        if (_report == null || _report.Total == 0) return;
+        var owner = Window.GetWindow(this);
+        PriceAiWindow.OpenCompliance(owner, _report);
+    }
+
+    private void ShowError(string msg)
+    {
+        TxtErr.Text = msg;
+        TxtErr.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>诊断入口：导入文本并立刻自查（供自检与离屏截图）。</summary>
+    public void DiagLoadText(string text)
+    {
+        if (!_ready) Init();
+        TabList.IsChecked = true;
+        TxtInput.Text = text ?? "";
+        RunList();
+    }
+
+    /// <summary>诊断入口：导出当前自查报告字节（供自检核对）。</summary>
+    public byte[] DiagExportBytes() => _report == null
+        ? Array.Empty<byte>()
+        : ComplianceExcel.BuildReport(_report, _sourceName, "2026-01-01 00:00");
+
+    public ComplianceReport DiagReport => _report;
 
     private void RunList()
     {
@@ -142,7 +271,7 @@ public partial class CompliancePanel : UserControl
             TxtErr.Visibility = Visibility.Visible;
             return;
         }
-        var rep = ComplianceChecker.Check(text, LevelId(), _st.Wuhao, _st.Dezhou);
+        var rep = ComplianceChecker.Check(text, LevelId(), _st.Wuhao, _st.Dezhou, _st.Pay, _st.Drug);
         if (rep.Total == 0)
         {
             TxtErr.Text = "没有解析到明细行：每行请写「项目名称或编码 数量 金额」。";
@@ -155,7 +284,11 @@ public partial class CompliancePanel : UserControl
 
     private void ShowReport(ComplianceReport rep)
     {
+        _report = rep;
         _listShown = true;
+        BtnExport.IsEnabled = true;
+        BtnAiFix.IsEnabled = true;
+        BtnPatient.IsEnabled = true;
         EmptyPanel.Visibility = Visibility.Collapsed;
         SummaryBar.Visibility = Visibility.Visible;
         ResultGrid.ItemsSource = rep.Rows;

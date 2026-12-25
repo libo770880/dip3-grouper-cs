@@ -41,6 +41,12 @@ public class DzRowVm : INotifyPropertyChanged
     public string Price1Tip { get; set; }
     public string Insurance { get; set; }
     public string SelfPay { get; set; }
+    /// <summary>医保支付目录（32号）支付类别：甲类 / 乙类 / 限额 / 不予支付 / 过渡期（未收录为「—」）</summary>
+    public string PayClass { get; set; } = "";
+    /// <summary>支付目录先自付比例（职工% / 居民%，紧凑写法；悬停给原文）</summary>
+    public string PaySelf { get; set; } = "";
+    /// <summary>支付目录悬停提示：支付结论 + 备注 + 与物价库口径差异</summary>
+    public string PayTip { get; set; } = "";
     public string Doc { get; set; }
     /// <summary>短文号（只留〔年份〕序号，省下「德医保发」四字给名称列）；完整文号见 <see cref="DocTip"/></summary>
     public string DocShort { get; set; }
@@ -309,6 +315,10 @@ public partial class DezhouPriceView : UserControl
         // 曾设 56 / 62 导致「医保支付」显示成「医保支」、「自付比例」显示成「自付比」（右侧被硬裁）
         ("Insurance", "医保支付", 92, true, false),
         ("SelfPay", "自付比例", 92, true, true),
+        // 32 号支付目录叠加列（2026-12-25）：物价库管「收多少」，这两列管「医保付不付 / 先自付多少」。
+        // 表头 4 字需 89.6px → 92；「先自付」3 字需 72.2px → 80。不收录时显示「—」。
+        ("PayClass", "支付类别", 92, false, false),
+        ("PaySelf", "先自付", 80, true, true),
         ("DocShort", "落地文号", 104, false, false),
     };
 
@@ -398,6 +408,8 @@ public partial class DezhouPriceView : UserControl
     private string _cat = "";
     private string _kind = "";
     private string _ins = "";
+    /// <summary>32 号支付目录筛选："" 不限 / jia 甲类 / yi 乙类 / cap 限额 / no 不予支付 / trans 过渡期 / limited 限定支付 / missing 目录未收录</summary>
+    private string _pay = "";
     /// <summary>医院级别："" 不限 / "3" / "2" / "1" / "eq"（三档同价）。仅本次会话有效，不落盘（避免把一次误选记成长期偏好）。</summary>
     private string _level = "";
     private string _status = "";   // 旧版物价："" 全部 / dead 已作废 / live 现行
@@ -768,6 +780,7 @@ public partial class DezhouPriceView : UserControl
         BuildCats();
         BuildKinds();
         BuildInsurance();
+        BuildPays();
         BuildLevels();
         BuildStatuses();
         BuildCmpScopes();
@@ -794,6 +807,49 @@ public partial class DezhouPriceView : UserControl
         UpdateLayout();
     }
 
+    /// <summary>32 号支付目录筛选下拉。</summary>
+    private void BuildPays()
+    {
+        _building = true;
+        PaySel.Items.Clear();
+        PaySel.Items.Add(new ComboBoxItem { Content = "支付不限", Tag = "" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "甲类", Tag = "jia" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "乙类", Tag = "yi" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "限额支付", Tag = "cap" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "医保不予支付", Tag = "no" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "过渡期", Tag = "trans" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "限定支付范围", Tag = "limited" });
+        PaySel.Items.Add(new ComboBoxItem { Content = "支付目录未收录", Tag = "missing" });
+        var has = App.State.Pay?.HasData == true;
+        PaySel.SelectedIndex = Array.FindIndex(PaySel.Items.Cast<ComboBoxItem>().ToArray(),
+            i => (i.Tag as string ?? "") == _pay);
+        if (PaySel.SelectedIndex < 0) PaySel.SelectedIndex = 0;
+        PaySel.IsEnabled = has;
+        PaySel.ToolTip = has
+            ? "按德医保发〔2026〕32号支付目录筛选：甲类 / 乙类 / 限额支付 / 医保不予支付 / 过渡期 / 限定支付范围 / 目录未收录"
+            : "未载入 data/dezhou-pay.json（32 号支付目录），该筛选不可用";
+        _building = false;
+    }
+
+    /// <summary>单条是否命中支付目录筛选（与列表、导出同口径）。</summary>
+    private bool PayMatches(DezhouPriceItem it)
+    {
+        if (_pay.Length == 0) return true;
+        var p = App.State.Pay?.Find(it.Code);
+        return _pay switch
+        {
+            "jia" => p != null && p.Covered && p.PayClass == "甲",
+            "yi" => p != null && p.Covered && p.PayClass == "乙",
+            "cap" => p != null && p.Capped,
+            "no" => p != null && !p.Covered && !p.Transition,
+            "trans" => p != null && !p.Covered && p.Transition,
+            "limited" => p != null && p.Covered && p.Limited,
+            "missing" => p == null,
+            _ => true,
+        };
+    }
+
+    /// <summary>医保支付筛选下拉。</summary>
     private void BuildInsurance()
     {
         _building = true;
@@ -902,6 +958,18 @@ public partial class DezhouPriceView : UserControl
         CmpLevelSel.Items.Add(new ComboBoxItem { Content = "口径：一级医院", Tag = "1" });
         CmpLevelSel.SelectedIndex = 0;
         _cmpLevel = "3";
+        _building = false;
+
+        // 「本院受影响清单」的变更类型（与比对范围独立：这里按涨/降/新增/作废筛导出）
+        _building = true;
+        CmpChangeSel.Items.Clear();
+        CmpChangeSel.Items.Add(new ComboBoxItem { Content = "变更：全部变化", Tag = DezhouImpactExport.ChangeAll });
+        CmpChangeSel.Items.Add(new ComboBoxItem { Content = "变更：涨价", Tag = DezhouImpactExport.ChangeUp });
+        CmpChangeSel.Items.Add(new ComboBoxItem { Content = "变更：降价", Tag = DezhouImpactExport.ChangeDown });
+        CmpChangeSel.Items.Add(new ComboBoxItem { Content = "变更：纯新增", Tag = DezhouImpactExport.ChangeNew });
+        CmpChangeSel.Items.Add(new ComboBoxItem { Content = "变更：仅作废对照", Tag = DezhouImpactExport.ChangeCancel });
+        CmpChangeSel.Items.Add(new ComboBoxItem { Content = "变更：持平", Tag = DezhouImpactExport.ChangeFlat });
+        CmpChangeSel.SelectedIndex = 0;
         _building = false;
     }
 
@@ -1041,9 +1109,12 @@ public partial class DezhouPriceView : UserControl
             }
         }
         var s = App.State.Dezhou.Stat();
+        var pay = App.State.Pay;
+        var ps = pay?.HasData == true ? pay.Stat() : null;
+        var payStat = ps != null ? $" · 支付目录：甲 {ps.Jia:N0} / 乙 {ps.Yi:N0} / 不支付 {ps.NotCovered:N0}" : "";
         StatText.Text = s.Total == 0
             ? "尚未导入德州物价数据"
-            : $"共 {s.Total:N0} 条 · 主项目 {s.Main:N0} · 加收项 {s.Add:N0} · 扩展项 {s.Ext:N0} · 医保支付 {s.Insured:N0} · {s.BatchCount} 批 / {s.CategoryCount} 类";
+            : $"共 {s.Total:N0} 条 · 主项目 {s.Main:N0} · 加收项 {s.Add:N0} · 扩展项 {s.Ext:N0} · 医保支付 {s.Insured:N0} · {s.BatchCount} 批 / {s.CategoryCount} 类{payStat}";
     }
 
     private void UpdateFavLabel()
@@ -1394,6 +1465,8 @@ public partial class DezhouPriceView : UserControl
         StatusSel.Visibility = view == ViewKind.Legacy ? Visibility.Visible : Visibility.Collapsed;
         CmpSel.Visibility = view == ViewKind.Cmp ? Visibility.Visible : Visibility.Collapsed;
         CmpLevelSel.Visibility = view == ViewKind.Cmp ? Visibility.Visible : Visibility.Collapsed;
+        CmpChangeSel.Visibility = view == ViewKind.Cmp ? Visibility.Visible : Visibility.Collapsed;
+        BtnImpact.Visibility = view == ViewKind.Cmp ? Visibility.Visible : Visibility.Collapsed;
         DocSel.Visibility = view == ViewKind.Live || view == ViewKind.Cancel
             ? Visibility.Visible : Visibility.Collapsed;   // 旧版 / 比对视图无批次维度
 
@@ -1554,6 +1627,7 @@ public partial class DezhouPriceView : UserControl
         _cat = (CatSel.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         _kind = (KindSel.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         _ins = (InsSel.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        _pay = (PaySel.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         _usageFocusDoc = _usageFocusCat = null;   // 手动筛选退出面板定位态
         UpdateUsagePanel();
         RunBusy("正在按条件筛选…", FilterBusyHint(), () => Load(1));
@@ -1605,19 +1679,21 @@ public partial class DezhouPriceView : UserControl
         {
             _building = true;                 // 复位各下拉时不触发多次检索
             DzQuery.Text = "";
-            _doc = ""; _cat = ""; _kind = ""; _ins = ""; _level = ""; _status = ""; _cmpScope = ""; _favOnly = false;
+            _doc = ""; _cat = ""; _kind = ""; _ins = ""; _pay = ""; _level = ""; _status = ""; _cmpScope = ""; _favOnly = false;
             _usageFocusDoc = _usageFocusCat = null;   // 清空同时退出面板定位态
             _back = null;                     // 清空同时退出跳转返回态
             UpdateBackBtn();
             BuildCats();
             BuildKinds();
             BuildInsurance();
+            BuildPays();
             BuildLevels();
             BuildStatuses();
             DocSel.SelectedIndex = 0;
             CatSel.SelectedIndex = 0;
             KindSel.SelectedIndex = 0;
             InsSel.SelectedIndex = 0;
+            PaySel.SelectedIndex = 0;
             LevelSel.SelectedIndex = 0;
             StatusSel.SelectedIndex = 0;
             CmpSel.SelectedIndex = 0;
@@ -1757,8 +1833,12 @@ public partial class DezhouPriceView : UserControl
         try
         {
             var favSet = _favOnly ? App.State.DezhouFav.CodeSet() : null;
-            var r = App.State.Dezhou.ListRows(_doc, _cat, _kind, q, _page, _pageSize, _ins,
-                favSet == null ? null : it => favSet.Contains(it.Code), _level);
+            // 收藏 + 支付目录两个过滤条件合成一个委托（ListRows 只收一个 filter）
+            var payOn = _pay.Length > 0;
+            Func<DezhouPriceItem, bool> filter = favSet == null && !payOn
+                ? null
+                : it => (favSet == null || favSet.Contains(it.Code)) && PayMatches(it);
+            var r = App.State.Dezhou.ListRows(_doc, _cat, _kind, q, _page, _pageSize, _ins, filter, _level);
 
             // 取消收藏 / 改筛选后当前页可能已空：自动回退一页（最多一次，见下方 return）
             if (r.Items.Count == 0 && r.Total > 0 && _page > 1)
@@ -1772,7 +1852,9 @@ public partial class DezhouPriceView : UserControl
             SyncDeductCol(r.Items);
 
             var pages = Math.Max(1, (int)Math.Ceiling(r.Total / (double)r.PageSize));
-            var label = r.Label + (_favOnly ? " · 仅收藏" : "");
+            var label = r.Label
+                        + (_pay.Length > 0 ? " · 支付目录：" + ((PaySel.SelectedItem as ComboBoxItem)?.Content as string ?? "") : "")
+                        + (_favOnly ? " · 仅收藏" : "");
             DzPageInfo.Text = $"{label} · 第 {r.Page}/{pages} 页 · 共 {r.Total:N0} 条";
             DzPrev.IsEnabled = r.Page > 1;
             DzNext.IsEnabled = r.Page < pages;
@@ -2022,10 +2104,51 @@ public partial class DezhouPriceView : UserControl
         var favSet = App.State.DezhouFav.CodeSet();
         var list = App.State.Dezhou.Items
             .Where(i => DezhouPriceStore.Matches(i, _doc, _cat, _kind, q, _ins, _level))
+            .Where(PayMatches)   // 支付目录筛选与列表同口径（导出的就是看到的）
             .Where(i => tag != "fav" || favSet.Contains(i.Code))
             .ToList();
         return (list, tag == "fav" ? "仅收藏" : "全部结果");
     }
+
+    /// <summary>导出「本院受影响清单」：按当前口径级别 + 变更类型 + 类别/关键词筛选，附通知摘要与按类别汇总。</summary>
+    private void OnExportImpact(object sender, RoutedEventArgs e)
+    {
+        var level = (CmpLevelSel.SelectedItem as ComboBoxItem)?.Tag as string ?? "3";
+        var change = (CmpChangeSel.SelectedItem as ComboBoxItem)?.Tag as string ?? DezhouImpactExport.ChangeAll;
+        var rows = ImpactRowsForExport(level, change);
+        var (bytes, name) = BuildImpactWorkbook(rows, level, change);
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出本院受影响清单",
+            FileName = name,
+            Filter = "Excel 文件|*.xlsx",
+            DefaultExt = ".xlsx",
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            File.WriteAllBytes(dlg.FileName, bytes);
+            DzStatus.Text = $"已导出受影响清单 {rows.Count} 条（{DezhouImpactExport.LevelNameOf(level)} · {DezhouImpactExport.ChangeLabel(change)}）";
+            RowMenu.Flash($"受影响清单 {rows.Count} 条");
+        }
+        catch (Exception ex) { DzStatus.Text = "导出失败：" + ex.Message; }
+    }
+
+    private List<DezhouImpactRow> ImpactRowsForExport(string level, string change)
+        => DezhouImpactExport.Filter(App.State.Dezhou, level, change, _cat, DzQuery.Text?.Trim() ?? "");
+
+    private static (byte[] Bytes, string Name) BuildImpactWorkbook(IReadOnlyList<DezhouImpactRow> rows,
+        string level, string change)
+    {
+        var bytes = DezhouImpactExport.Build(rows, level, change, "", "",
+            DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+        var name = $"本院受影响清单_{DezhouImpactExport.LevelNameOf(level)}_{DezhouImpactExport.ChangeLabel(change)}_{DateTime.Now:yyyyMMdd-HHmm}.xlsx";
+        return (bytes, name);
+    }
+
+    /// <summary>诊断/自检入口：按当前筛选生成受影响清单字节。</summary>
+    internal byte[] DiagImpactExportBytes(string level = "3", string change = "changed")
+        => BuildImpactWorkbook(ImpactRowsForExport(level, change), level, change).Bytes;
 
     private void OnExport(object sender, RoutedEventArgs e)
     {
@@ -2117,6 +2240,7 @@ public partial class DezhouPriceView : UserControl
         // 悬停给出「主项 × 比例 → 金额」的来历（与草稿视图同一套口径）。
         var store = App.State.Dezhou;
         var (p3, p2, p1) = store.ResolvePrices(it);
+        var pay = App.State.Pay?.Find(it.Code);   // 32 号支付目录（按 15 位编码精确 join）
         return new DzRowVm
         {
             Seq = it.Seq,
@@ -2133,6 +2257,9 @@ public partial class DezhouPriceView : UserControl
             Price1Tip = store.PriceNote(it, "price1") ?? Nz(p1),
             Insurance = it.Insurance,
             SelfPay = it.SelfPay,
+            PayClass = PayCellOf(pay),
+            PaySelf = pay == null ? "—" : (pay.Covered ? CompactSelf(pay.SelfPay) : "—"),
+            PayTip = PayTipOf(pay, it),
             Doc = it.Doc,
             DocShort = ShortDoc(it.Doc),
             DocTip = $"{it.Doc}　执行日期 {it.Exec}",
@@ -2144,9 +2271,40 @@ public partial class DezhouPriceView : UserControl
         };
     }
 
+    /// <summary>「支付类别」单元格：甲类 / 乙类 / 限额 / 过渡期 / 不予支付；目录未收录给「—」。</summary>
+    internal static string PayCellOf(PayCatalogItem pay)
+    {
+        if (pay == null) return "—";
+        if (!pay.Covered) return pay.Transition ? "过渡期" : "不予支付";
+        return pay.PayClass == "*" ? "限额" : pay.PayClassText;
+    }
+
+    /// <summary>「先自付」单元格：「乙类 · 个人先自付 职工5%，居民20%」→「5%/20%」；无比例给「—」。</summary>
+    internal static string CompactSelf(string selfPay)
+    {
+        var t = (selfPay ?? "").Trim();
+        if (t.Length == 0) return "—";
+        var m = Regex.Match(t, @"职工\s*(\d+(?:\.\d+)?)\s*%[，,、\s]*居民\s*(\d+(?:\.\d+)?)\s*%");
+        return m.Success ? $"{m.Groups[1].Value}%/{m.Groups[2].Value}%" : t;
+    }
+
+    /// <summary>支付目录两列的悬停提示：结论 + 备注；与物价库「医保支付」口径不一致时明确提示以 32 号为准。</summary>
+    internal static string PayTipOf(PayCatalogItem pay, DezhouPriceItem price)
+    {
+        if (pay == null)
+            return "德医保发〔2026〕32号支付目录（第一批）未收录本项目编码：可能属第二批支付目录或非医保支付项目。";
+        var tip = pay.Summary;
+        if (pay.Covered && !string.IsNullOrWhiteSpace(pay.SelfPay)) tip += $"\n个人先自付：{pay.SelfPay}";
+        if (!string.IsNullOrWhiteSpace(pay.Note)) tip += "\n" + pay.Note;
+        var ins = (price?.Insurance ?? "").Trim();
+        if ((ins == "是" || ins == "否") && ins != pay.Insured)
+            tip += $"\n⚠ 双库口径不一致：物价库标注「医保支付 {ins}」，32 号支付目录为「{(pay.Covered ? "支付" : "不予支付")}」；结算以支付目录为准。";
+        return tip;
+    }
+
     private static string Nz(string v) => string.IsNullOrWhiteSpace(v) ? "—" : v;
 
-    /// <summary>星标或右键菜单改收藏态后：刷新收藏计数，必要时（仅看收藏下取消）重载当前页</summary>
+    /// <summary>星标或右键菜单改收藏态后：刷新收藏计数，必要时（仅看收藏下取消）重载当前页</summary></summary>
     private void OnVmFavToggled(DzRowVm vm, bool now)
     {
         UpdateFavLabel();
@@ -2210,6 +2368,25 @@ public partial class DezhouPriceView : UserControl
             ? ""
             : $"{it.Insurance}　自付比例 {it.SelfPay}");
 
+        // 32 号支付目录（双轨）：与上面的物价「医保支付」列互为印证，结论冲突时以支付目录为准
+        var pay = App.State.Pay?.Find(it.Code);
+        {
+            var lines = new List<LxLine>();
+            if (pay == null)
+            {
+                lines.Add(new LxLine { Text = "德医保发〔2026〕32号支付目录（第一批）未收录本项目编码（2027-01-01 执行，可能属第二批）" });
+            }
+            else
+            {
+                lines.Add(new LxLine { Text = pay.Summary + (pay.Covered && !string.IsNullOrWhiteSpace(pay.SelfPay) ? $"（{pay.SelfPay}）" : "") });
+                if (!string.IsNullOrWhiteSpace(pay.Note)) lines.Add(new LxLine { Text = "备注 / 限定支付范围：" + Flatten(pay.Note) });
+                var ins = (it.Insurance ?? "").Trim();
+                if ((ins == "是" || ins == "否") && ins != pay.Insured)
+                    lines.Add(new LxLine { Text = $"⚠ 双库口径不一致：物价库「医保支付 {ins}」↔ 支付目录「{(pay.Covered ? "支付" : "不予支付")}」，结算以 32 号支付目录为准" });
+            }
+            blocks.Add(new LxBlock { Label = "医保支付目录（32号）", Lines = lines });
+        }
+
         // 该类别的「使用说明」摘录（类别级通用规则，详情卡只放前 2 条；全文见页面上方「使用说明」面板）
         var cat = App.State.Dezhou.UsageOf(it.Doc, it.Category);
         if (cat.Count > 0)
@@ -2253,7 +2430,7 @@ public partial class DezhouPriceView : UserControl
             var tipProp = prop switch
             {
                 "Price3" => "Price3Tip", "Price2" => "Price2Tip", "Price1" => "Price1Tip",
-                "DocShort" => "DocTip", _ => "",
+                "DocShort" => "DocTip", "PayClass" => "PayTip", "PaySelf" => "PayTip", _ => "",
             };
             var col = MakeTextCol(prop, header, width, align, isMono, mono, baseCell, tipProp,
                 wrap: false);

@@ -106,6 +106,9 @@
                 SelectionChanged="OnLevelChanged" />
       <ComboBox x:Name="InsSel" Style="{StaticResource Cb}" Width="126" Margin="0,0,8,0"
                 ToolTip="按是否医保支付筛选" SelectionChanged="OnFilterChanged" />
+      <!-- 32 号支付目录筛选（2026-12-25）：医保付不付 / 甲乙类 / 限额 / 过渡期 / 限定支付范围 -->
+      <ComboBox x:Name="PaySel" Style="{StaticResource Cb}" Width="132" Margin="0,0,8,0"
+                ToolTip="按德医保发〔2026〕32号支付目录筛选" SelectionChanged="OnFilterChanged" />
       <ComboBox x:Name="StatusSel" Style="{StaticResource Cb}" Width="126" Margin="0,0,8,0"
                 Visibility="Collapsed"
                 ToolTip="按作废状态筛选（与各批次作废对照联查判定）" SelectionChanged="OnFilterChanged" />
@@ -118,6 +121,10 @@
                 Visibility="Collapsed"
                 ToolTip="比对口径：按三级 / 二级 / 一级医院价格比差额与涨幅（切换只换显示，不重新取数）"
                 SelectionChanged="OnCmpLevelChanged" />
+      <ComboBox x:Name="CmpChangeSel" Style="{StaticResource Cb}" Width="132" Margin="0,0,8,0"
+                Visibility="Collapsed"
+                ToolTip="导出「本院受影响清单」时按变更类型筛选（全部变化 / 涨价 / 降价 / 纯新增 / 仅作废对照 / 持平）"
+                SelectionChanged="OnCmpChanged" />
       <TextBox x:Name="DzQuery" Style="{StaticResource Tb}" Width="200" Margin="0,0,8,0"
                PreviewKeyDown="OnQueryKey" TextChanged="OnQueryText"
                ToolTip="编码 / 名称 / 类别 / 服务产出 / 计价说明；支持全拼与首字母（如 xzyz → 心脏移植）" />
@@ -156,6 +163,9 @@
       </Grid>
       <StackPanel x:Name="ExportBar" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
                   VerticalAlignment="Center">
+        <Button x:Name="BtnImpact" Style="{StaticResource Btn.Ghost}" Content="受影响清单"
+                Margin="0,0,8,0" Visibility="Collapsed" Click="OnExportImpact"
+                ToolTip="按本院级别与变更类型导出「本院受影响清单」Excel（通知摘要 + 受影响清单 + 按类别汇总，可直接下发科室）" />
         <ComboBox x:Name="ExpScope" Style="{StaticResource Cb}" Width="152" Margin="0,0,8,0"
                   ToolTip="导出范围：当前筛选的全部结果 / 仅当前页 / 仅常用收藏" />
         <Button x:Name="ExpBtn" Style="{StaticResource Btn.Ghost}" Content="导 出"

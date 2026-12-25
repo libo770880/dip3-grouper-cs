@@ -56,6 +56,10 @@ public static class QuickSearch
     public const string LibDezhou = "dezhou";
     public const string LibGuifan = "guifan";
     public const string LibWuhao = "wuhao";
+    /// <summary>32 号医疗服务项目支付目录（医保付不付 / 甲乙类）</summary>
+    public const string LibPay = "pay";
+    /// <summary>33 号医保药品目录（3331 品种 / 饮片 / 商保创新药 / 过渡期）</summary>
+    public const string LibDrug = "drug";
 
     public static string LibLabelOf(string lib) => lib switch
     {
@@ -64,16 +68,20 @@ public static class QuickSearch
         LibDezhou => "德州物价",
         LibGuifan => "项目技术规范",
         LibWuhao => "基本物耗",
+        LibPay => "医保支付目录",
+        LibDrug => "医保药品目录",
         _ => "",
     };
 
-    private static string IconOf(string lib) => lib switch
+    public static string IconOf(string lib) => lib switch
     {
         LibDisease => "病",
         LibLixiang => "项",
         LibDezhou => "价",
         LibGuifan => "规",
         LibWuhao => "耗",
+        LibPay => "付",
+        LibDrug => "药",
         _ => "?",
     };
 
@@ -126,6 +134,8 @@ public static class QuickSearch
         SearchDezhou(state, kw, res);
         SearchGuifan(state, kw, res);
         if (includeWuhao) SearchWuhao(state, kw, res);
+        SearchPay(state, kw, res);
+        SearchDrug(state, kw, res);
 
         res.Total = res.Hits.Count;
         return res;
@@ -354,6 +364,92 @@ public static class QuickSearch
             .GroupBy(h => h.Title).Select(g => g.First()).Take(PerLibMax).ToList();
         res.Hits.AddRange(top);
         res.Counts[LibWuhao] = top.Count;
+    }
+
+    // ==================================================================
+    // 六、医保支付目录（32号）：编码 / 项目名称；副标题直接给「甲类 / 乙类 · 先自付 / 不予支付」
+    // ==================================================================
+    private static void SearchPay(AppState state, string kw, QuickSearchResult res)
+    {
+        var pay = state.Pay;
+        if (pay?.Items == null || pay.Items.Count == 0) { res.Counts[LibPay] = 0; return; }
+        var k = kw.ToUpperInvariant();
+        var best = new List<(int Score, QuickHit Hit)>();
+        foreach (var it in pay.Items)
+        {
+            var code = (it.Code ?? "").Trim();
+            int s;
+            if (code == k) s = 100;
+            else if (k.Length >= 4 && code.StartsWith(k, StringComparison.Ordinal)) s = 72;
+            else s = Score(it.Name, kw);
+            if (s == 0) continue;
+            var sub = string.Join(" · ", new[]
+            {
+                it.Covered ? it.PayClassText : it.Summary,
+                it.Covered && !string.IsNullOrWhiteSpace(it.SelfPay) ? "先自付 " + it.SelfPay : "",
+                it.Transition ? "过渡期至 2027-12-31" : it.Limited ? "限定支付范围" : "",
+            }.Where(x => !string.IsNullOrEmpty(x)));
+            best.Add((s, new QuickHit
+            {
+                Lib = LibPay, LibLabel = LibOf(LibPay), Icon = IconOf(LibPay),
+                Title = it.Name, Code = code, Sub = sub,
+                CodeKey = code, Query = code.Length > 0 ? code : it.Name,
+                SearchText = kw,
+            }));
+        }
+        var top = best.OrderByDescending(x => x.Score).Select(x => x.Hit)
+            .GroupBy(h => h.Code).Select(g => g.First()).Take(PerLibMax).ToList();
+        res.Hits.AddRange(top);
+        res.Counts[LibPay] = top.Count;
+    }
+
+    // ==================================================================
+    // 七、医保药品目录（33号）：品种 / 剂型变体 / 饮片 / 商保创新药 / 过渡期，统一走 DrugCatalogStore.Search
+    // ==================================================================
+    private static void SearchDrug(AppState state, string kw, QuickSearchResult res)
+    {
+        var drug = state.Drug;
+        if (drug?.Items == null || drug.Items.Count == 0) { res.Counts[LibDrug] = 0; return; }
+        List<DrugHit> hits;
+        try { hits = drug.Search(kw, "", 400); }
+        catch (Exception) { res.Counts[LibDrug] = 0; return; }
+        if (hits.Count == 0) { res.Counts[LibDrug] = 0; return; }
+        var best = new List<(int Score, QuickHit Hit)>();
+        foreach (var h in hits)
+        {
+            var name = h.Name ?? "";
+            var s = Score(name, kw);
+            if (s == 0)
+            {
+                var raw = h.Drug?.Name ?? h.Commercial?.Name ?? h.TransitionDrug?.Name ?? name;
+                s = Math.Max(Score(raw, kw), 20);
+            }
+            // 品种优先于变体 / 饮片 / 商保 / 过渡期：同分时排在前面
+            if (h.Kind != "variety") s -= 4;
+            if (h.Kind == "variant") s -= 4;
+            var code = h.Drug != null ? h.Drug.Seq : "";
+            best.Add((s, new QuickHit
+            {
+                Lib = LibDrug, LibLabel = LibOf(LibDrug), Icon = IconOf(LibDrug),
+                Title = name, Code = code,
+                // 副标题带支付类别徽标（甲类 / 乙类 / □ / 商保不付 / 过渡期），一眼能看出付不付
+                Sub = h.KindLabel + " · " + (string.IsNullOrEmpty(h.Badge) ? "" : h.Badge + " · ") + h.Sub,
+                // 定位关键词：品种 / 饮片用展示名，商保用通用名（名称带品牌后缀，直接搜对不上）
+                Query = h.Kind switch
+                {
+                    "variety" => h.Drug?.Name ?? name,
+                    "commercial" => h.Commercial?.Name ?? name,
+                    "transition" => h.TransitionDrug?.Name ?? name,
+                    _ => name,
+                },
+                Extra = h.Kind, Tab = h.Drug?.Section ?? "",
+                SearchText = kw,
+            }));
+        }
+        var top = best.OrderByDescending(x => x.Score).Select(x => x.Hit)
+            .GroupBy(h => h.Title).Select(g => g.First()).Take(PerLibMax).ToList();
+        res.Hits.AddRange(top);
+        res.Counts[LibDrug] = top.Count;
     }
 
     // ==================================================================

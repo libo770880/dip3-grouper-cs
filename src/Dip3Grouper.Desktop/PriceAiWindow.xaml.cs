@@ -37,6 +37,28 @@ public partial class PriceAiWindow : Window
         w._panel.ExplainPrice(item);
     }
 
+    /// <summary>打开收费合规自查的 AI 整改说明（问题行作为 [C#] 证据）。</summary>
+    public static void OpenCompliance(Window owner, ComplianceReport rep)
+    {
+        if (rep == null) return;
+        var w = new PriceAiWindow(App.State);
+        if (owner is { IsLoaded: true }) w.Owner = owner;
+        else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        w.Show();
+        w._panel.ExplainCompliance(rep);
+    }
+
+    /// <summary>由面板回调：改写独立窗口标题区（用于合规整改说明）。</summary>
+    public void SetTitle(string title, string sub)
+    {
+        TxtTitle.Text = title;
+        TxtSub.Text = sub ?? "";
+    }
+
+    /// <summary>诊断用：只入对比篮、不发起模型请求。</summary>
+    internal void DiagAddToBasket(DezhouPriceItem item) => _panel.DiagAddToBasket(item);
+    internal (int Count, string Question) DiagBasket() => _panel.DiagBasket();
+
     /// <summary>诊断用：按某条物价渲染 [P1] 证据与提示，不发起模型请求。</summary>
     internal void ShowProjectForTest(DezhouPriceItem item)
     {

@@ -44,6 +44,10 @@ public partial class PriceAiPanel : UserControl
     private PriceAiAsk _lastAsk;
     private string _lastAnswer = "";
     private CancellationTokenSource _cts;
+    /// <summary>多项目对比篮：解读过的德州物价项目自动入篮，满 2 条可一键对比能否同时收费。</summary>
+    private readonly List<DezhouPriceItem> _basket = new();
+
+    internal int BasketCount => _basket.Count;
 
     public PriceAiPanel() : this(null) { }
 
@@ -461,6 +465,7 @@ public partial class PriceAiPanel : UserControl
     {
         if (item == null) return;
         if (!_ready) Init();
+        AddToBasket(item);
         var title = $"{item.Code} {item.Name}";
         if (_ownerWin is PriceAiWindow pw)
             pw.SetProjectTitle(item.Code, item.Name);
@@ -478,6 +483,81 @@ public partial class PriceAiPanel : UserControl
         }
         _pending();
     }
+
+    // ================= 多项目对比 + 合规整改说明 =================
+
+    private void AddToBasket(DezhouPriceItem item)
+    {
+        if (item == null || string.IsNullOrWhiteSpace(item.Name)) return;
+        var key = string.IsNullOrWhiteSpace(item.Code) ? item.Name.Trim() : item.Code.Trim();
+        if (_basket.Any(x => (string.IsNullOrWhiteSpace(x.Code) ? x.Name.Trim() : x.Code.Trim()) == key)) return;
+        if (_basket.Count >= PriceAiCompare.MaxBasket) _basket.RemoveAt(0);
+        _basket.Add(item);
+        SyncBasketBar();
+    }
+
+    private void SyncBasketBar()
+    {
+        if (BasketBar == null) return;
+        BasketBar.Visibility = _basket.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxtBasket.Text = $"对比篮 {_basket.Count}/{PriceAiCompare.MaxBasket}："
+                       + string.Join("、", _basket.Select(x => x.Name));
+        BtnCompare.IsEnabled = _basket.Count >= 2;
+        BtnCompare.ToolTip = _basket.Count >= 2
+            ? "一次对比篮中项目能否同时收费、计价口径与冲突点"
+            : "再解读一条不同项目（满 2 条）即可一键对比";
+    }
+
+    private void OnClearBasket(object sender, RoutedEventArgs e)
+    {
+        _basket.Clear();
+        SyncBasketBar();
+    }
+
+    private void OnCompare(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _basket.Count < 2) return;
+        var items = _basket.ToList();
+        var q = "对比解读：" + string.Join("、", items.Select(x => x.Name));
+        RunPending(() => _ = RunAskAsync(q, () => PriceAiCompare.BuildForCompare(_st, items, _cfg), null),
+            "对比解读前请先在 ⚙ 里填好接口地址 / 密钥 / 模型名，保存后会自动发起对比。");
+    }
+
+    /// <summary>收费合规自查一键生成整改说明（问题行作为 [C#] 证据，不上传医院业务数据）。</summary>
+    public void ExplainCompliance(ComplianceReport rep)
+    {
+        if (rep == null) return;
+        if (!_ready) Init();
+        if (_ownerWin is PriceAiWindow pw) pw.SetTitle("收费合规 · AI 整改说明", $"{rep.LevelName} · 共 {rep.Total} 条明细");
+        RunPending(() => _ = RunAskAsync($"根据收费合规自查结果写整改说明（{rep.LevelName} · {rep.Total} 条）",
+                () => PriceAiCompare.BuildForCompliance(rep, _cfg), null),
+            "生成整改说明前请先在 ⚙ 里填好接口地址 / 密钥 / 模型名，保存后会自动续跑。");
+    }
+
+    private void RunPending(Action action, string settingHint)
+    {
+        _pending = () =>
+        {
+            _pending = null;
+            action();
+        };
+        if (!PriceAiSettingsStore.IsReady(_cfg))
+        {
+            ShowSettings(true);
+            TxtSettingsStatus.Text = settingHint;
+            return;
+        }
+        _pending();
+    }
+
+    /// <summary>诊断入口：只把项目加入对比篮、不发起网络请求（供自检）。</summary>
+    internal void DiagAddToBasket(DezhouPriceItem item) => AddToBasket(item);
+
+    /// <summary>诊断入口：读当前对比篮条数与首个提问（供自检）。</summary>
+    internal (int Count, string Question) DiagBasket()
+        => (_basket.Count, _basket.Count >= 2
+            ? PriceAiCompare.BuildForCompare(_st ?? App.State, _basket, _cfg ?? PriceAiSettingsStore.Current).Question
+            : "");
 
     /// <summary>待续跑的请求（设置保存成功后触发）</summary>
     private Action _pending;

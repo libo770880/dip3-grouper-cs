@@ -93,6 +93,12 @@ public static class AppPaths
     /// 主库（现行项目 / 作废对照 / 旧版物价）零改动；正式发布后由后台动作合并进主库。
     /// </summary>
     public static string DezhouDraftFile => Path.Combine(DataDir, "dezhou-draft.json");
+    /// <summary>德州市医疗服务项目支付目录（德医保发〔2026〕32号，2027-01-01 执行；与物价库按编码双轨）</summary>
+    public static string DezhouPayFile => Path.Combine(DataDir, "dezhou-pay.json");
+    /// <summary>德州市医保药品目录（德医保发〔2026〕33号）</summary>
+    public static string DrugCatalogFile => Path.Combine(DataDir, "drug-catalog.json");
+    /// <summary>德医保发〔2026〕33号通知要点与凡例口径（政策依据卡片）</summary>
+    public static string DrugPolicyFile => Path.Combine(DataDir, "drug-policy.json");
     /// <summary>全国医疗服务项目技术规范（2023 年版）</summary>
     public static string GuifanFile => Path.Combine(DataDir, "guifan.json");
     /// <summary>组织病理·送检指引（按疾病系统查标本、按蜡块档位定价）</summary>
@@ -123,6 +129,14 @@ public static class AppPaths
 
     /// <summary>单条分组历史（本机私有，不参与数据分发；最多 50 条，去重保存）</summary>
     public static string GroupHistoryFile => Path.Combine(DataDir, "group-history.json");
+    /// <summary>全局速查「我的常用」收藏（本机私有，不参与数据分发）</summary>
+    public static string QuickFavoritesFile => Path.Combine(DataDir, "quick-favorites.json");
+    /// <summary>全局速查「最近搜索」关键词（本机私有，不参与数据分发）</summary>
+    public static string QuickHistoryFile => Path.Combine(DataDir, "quick-history.json");
+    /// <summary>数据更新差异摘要（本机私有，不参与数据分发）</summary>
+    public static string UpdateDiffFile => Path.Combine(DataDir, "update-diff.json");
+    /// <summary>首次启动引导已显示标记（本机私有，不参与数据分发）</summary>
+    public static string FirstRunGuideFile => Path.Combine(DataDir, "first-run-guide.json");
 
     /// <summary>应用设置（软件名称 / 主题 / 后台账号口令）</summary>
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");

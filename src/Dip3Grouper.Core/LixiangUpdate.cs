@@ -224,6 +224,7 @@ public static class JieduSource
             jd.Preface = r.Preface;
 
         store.Save();
+        UpdateDiffDigestStore.RecordJiedu(r);
         return backup;
     }
 

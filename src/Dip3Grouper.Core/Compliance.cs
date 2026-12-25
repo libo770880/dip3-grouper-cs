@@ -43,8 +43,15 @@ public sealed class ComplianceRow
     public string Basis { get; set; } = "";
     /// <summary>补充说明与建议</summary>
     public string Note { get; set; } = "";
-    /// <summary>分类：基本物耗 / 边界耗材 / 物价项目 / 加收项 / 扩展项 / 未识别 / 病理</summary>
+    /// <summary>分类：基本物耗 / 边界耗材 / 物价项目 / 加收项 / 扩展项 / 未识别 / 病理 / 药品</summary>
     public string Category { get; set; } = "";
+
+    /// <summary>
+    /// 医保口径摘要（列表「项目」名下第二行的小字）：
+    /// 32 号支付目录「甲类 / 乙类 · 先自付 … / 不予支付」，33 号药品目录「乙类 职工5% 居民20% · 双通道」。
+    /// </summary>
+    public string PayText { get; set; } = "";
+    public bool HasPayText => !string.IsNullOrEmpty(PayText);
 
     // ---- 表格展示文本（DataGrid 直接绑定） ----
     public string QtyText => Qty.HasValue ? ComplianceChecker.Num(Qty.Value) : "";
@@ -177,15 +184,16 @@ public static class ComplianceChecker
         return list;
     }
 
-    private static bool IsHeader(string raw)
+    /// <summary>识别表头行：含「项目/名称」且含「数量/金额/单价」，供文本与 Excel 导入共用。</summary>
+    public static bool IsHeaderLike(string raw)
     {
-        var s = raw.Replace(" ", "").Replace("\t", "");
+        var s = (raw ?? "").Replace(" ", "").Replace("\t", "").Replace("\u3000", "");
         var hasName = s.Contains("项目名称") || s.Contains("收费项目") || s.StartsWith("项目") || s.StartsWith("名称");
         var hasCol = s.Contains("数量") || s.Contains("金额") || s.Contains("单价");
-        // 表头不会像数据行那样刚好是「名称 + 数字 + 数字」
-        if (hasName && hasCol) return true;
-        return false;
+        return hasName && hasCol;
     }
+
+    private static bool IsHeader(string raw) => IsHeaderLike(raw);
 
     private static List<string> SplitCells(string raw)
     {
@@ -310,7 +318,14 @@ public static class ComplianceChecker
     // 三、清单自查主入口
     // ==================================================================
 
-    public static ComplianceReport Check(string text, string level, WuhaoStore wuhao, DezhouPriceStore dz)
+    /// <summary>
+    /// 清单自查主入口。
+    /// <paramref name="pay"/> / <paramref name="drug"/> 为可选注入（32 号支付目录 / 33 号药品目录）：
+    /// 传了就叠加医保口径（甲乙类、先自付、限定支付、过渡期、最高限额；药品按目录判甲乙类 / 商保不付 / 饮片单味不付），
+    /// 不传则行为与旧版完全一致（供只核价的调用方使用）。
+    /// </summary>
+    public static ComplianceReport Check(string text, string level, WuhaoStore wuhao, DezhouPriceStore dz,
+        PayCatalogStore pay = null, DrugCatalogStore drug = null)
     {
         level = string.IsNullOrWhiteSpace(level) ? "3" : level.Trim();
         var report = new ComplianceReport { Level = level, LevelName = DezhouPriceStore.LevelName(level) };
@@ -346,7 +361,13 @@ public static class ComplianceChecker
             if (cat.Item == null && cat.Ambiguous <= 1 && wuhao != null)
             {
                 var v = wuhao.Judge(ln.Name);
-                if (v != null && v.Tone != WuhaoStore.ToneMiss) w = v;
+                if (v != null && v.Tone != WuhaoStore.ToneMiss)
+                {
+                    w = v;
+                    // 物耗的「短词补全 / 未收录」只是提醒、不是命中（既没对上基本物耗条目，也没对上边界条目）。
+                    // 「丁香」「黄芪」这类 ≤3 字的饮片名会落进这一格 —— 名字其实在 33 号药品目录里，让药品目录说话。
+                    if (v.Item == null && v.Edge == null && drug != null && drug.Matches(ln.Name)) w = null;
+                }
             }
             matches.Add((ln, cat, w));
         }
@@ -360,11 +381,14 @@ public static class ComplianceChecker
         {
             ComplianceRow row;
             if (m.Cat.Item != null)
+            {
                 row = BuildCatalogRow(m.Line, m.Cat.Item, level, report.LevelName, dz, present);
+                if (pay != null) AttachPay(row, pay.Find(m.Cat.Item.Code));
+            }
             else if (m.W != null)
                 row = BuildWuhaoRow(m.Line, m.W);
             else
-                row = BuildUnknown(m.Line, m.Cat.Ambiguous);
+                row = BuildDrugOrUnknown(m.Line, m.Cat.Ambiguous, drug);
 
             // 重复项提醒：同一编码 / 同一耗材名称出现多次
             if (row.Category != "未识别" && row.Category != "匹配到多项")
@@ -595,6 +619,193 @@ public static class ComplianceChecker
                 break;
         }
         return row;
+    }
+
+    // ---------- 医保支付目录（32号）叠加口径 ----------
+
+    /// <summary>
+    /// 把 32 号支付目录的结论叠到一条物价项目结论上：医保支付类别 / 先自付 / 限定支付范围 /
+    /// 过渡期 / 最高支付限额。只补充医保口径，不改动价格合规结论（金额超收与否仍按物价库算）。
+    /// </summary>
+    private static void AttachPay(ComplianceRow row, PayCatalogItem p)
+    {
+        if (row == null || p == null) return;
+        var head = p.Covered
+            ? $"医保支付目录（32号）：{p.PayClassText}" + (string.IsNullOrWhiteSpace(p.SelfPay) ? "" : $" · 先自付 {p.SelfPay}")
+            : (p.Transition ? "医保支付目录（32号）：过渡期内支付，过渡期至 2027-12-31" : "医保支付目录（32号）：医保基金不予支付");
+        row.PayText = p.Covered
+            ? (p.Capped ? $"限额支付 · 自付 {p.SelfPay}" : p.PayClassText)
+            : (p.Transition ? "过渡期后不予支付" : "医保不予支付");
+        row.Basis = Combine(row.Basis, head + (string.IsNullOrWhiteSpace(p.Note) ? "" : "\n支付目录备注：" + p.Note));
+
+        if (!p.Covered)
+        {
+            row.Note = Combine(row.Note, p.Transition
+                ? "支付目录（32号）：本项目过渡期内可按原规定支付，2027-12-31 过渡期结束后医保基金不予支付，请核对收费日期与告知记录。"
+                : "支付目录（32号）：本项目医保基金不予支付（全自费），收费前须履行告知义务并由患者（或家属）签字确认。");
+            // 价格合规结论仍保留；只把「通过」降为「提示」，让全自费项目在汇总里能看见
+            if (row.Tone == ToneOk)
+            {
+                row.Tone = ToneInfo;
+                row.Title += "；医保基金不予支付（全自费）";
+            }
+            return;
+        }
+        if (p.Capped)
+            row.Note = Combine(row.Note, $"支付目录（32号）：本项目按最高支付限额支付，超出限额部分由个人自付（{p.SelfPay}）。");
+        else if (p.Limited)
+            row.Note = Combine(row.Note, "支付目录（32号）限定支付范围：" + p.Note);
+    }
+
+    // ---------- 药品目录（33号）结论 ----------
+
+    /// <summary>
+    /// 物价库 / 物耗清单都没命中时，再按 33 号药品目录找：目录品种（甲乙类 + 自付比例）→
+    /// 商保创新药（基本医保不予支付）→ 中药饮片（□ 单味不付）→ 过渡期药品。
+    /// 都没命中才落到「未识别」。
+    /// </summary>
+    private static ComplianceRow BuildDrugOrUnknown(ComplianceLine ln, int ambiguous, DrugCatalogStore drug)
+    {
+        if (ambiguous > 1 || drug == null) return BuildUnknown(ln, ambiguous);
+        var name = (ln.Name ?? "").Trim();
+        if (name.Length == 0) return BuildUnknown(ln, ambiguous);
+
+        var com = drug.FindCommercial(name);
+        if (com != null) return BuildCommercialRow(ln, com);
+
+        // 顺序有讲究：① 通用名精确相等（「六味丁香片」）→ ② 单味饮片（「丁香」）→
+        // ③ 过渡期药 → ④ 才做品种名的包含匹配。否则「丁香」「黄芪」这类饮片名会被
+        // 含同样字的成药（六味丁香片 / 黄芪注射液）先抢走，判成甲乙类药品。
+        var exact = drug.FindExact(name);
+        if (exact != null) return BuildDrugRow(ln, exact);
+
+        var dec = drug.FindDecoction(name);
+        if (dec != null) return BuildDecoctionRow(ln, dec);
+
+        var tr = drug.FindTransition(name);
+        if (tr != null) return BuildTransitionRow(ln, tr);
+
+        var d = drug.FindByName(name);
+        if (d != null) return BuildDrugRow(ln, d);
+
+        var unknown = BuildUnknown(ln, ambiguous);
+        unknown.Note = "也未在医保药品目录（33号，3331 个品种）中检索到；核对名称写法，或确属目录外自费药品 / 耗材。";
+        unknown.Basis = Combine(unknown.Basis, $"已核对：物价项目、基本物耗 / 边界清单、医保药品目录（33号，{drug.Items.Count} 个品种 / {drug.Commercial.Count} 个商保创新药）");
+        return unknown;
+    }
+
+    private static ComplianceRow BuildDrugRow(ComplianceLine ln, DrugItem d)
+    {
+        var row = new ComplianceRow
+        {
+            LineNo = ln.LineNo,
+            Raw = ln.Raw,
+            Name = d.DisplayName,
+            Qty = ln.Qty,
+            Amount = ln.Amount,
+            Category = "药品",
+            Tone = ToneOk,
+            PayText = $"{(d.PayClass == "甲" ? "甲类" : "乙类")} · 职工{d.Staff}% 居民{d.Resident}%",
+            Basis = $"医保药品目录（33号）· {d.SectionLabel} 第 {d.Seq} 号 · {d.PayClassText} · 支付标准 {d.StdText}"
+                    + (d.DualChannel ? " · 双通道" : "")
+                    + (string.IsNullOrWhiteSpace(d.Valid) ? "" : "\n协议 / 支付标准有效期：" + d.Valid)
+                    + (string.IsNullOrWhiteSpace(d.Note) ? "" : "\n限定支付范围：" + d.Note),
+        };
+        if (d.PayClass == "甲")
+        {
+            row.Verdict = "甲类";
+            row.Title = "医保甲类药品：全额纳入支付范围，不设个人先自付";
+        }
+        else
+        {
+            row.Verdict = "乙类";
+            row.Title = $"医保乙类药品：个人先自付 职工 {d.Staff}% · 居民 {d.Resident}%";
+            if (d.DualChannel) row.Note = Combine(row.Note, "双通道药品：可在定点零售药店购买，按同等待遇支付。");
+            if (d.Staff == "0" && d.Resident == "0") { /* 个别乙类先自付为 0，照实显示 */ }
+            // 33 号：乙类先自付原则上不超过 20%，超出即提示核对本地口径
+            if (int.TryParse(d.Staff, out var sf) && sf > 20 || int.TryParse(d.Resident, out var rs) && rs > 20)
+            {
+                row.Tone = ToneCheck;
+                row.Verdict = "乙类·自付偏高";
+                row.Note = Combine(row.Note, $"33 号规定乙类药品个人先自付比例原则上不超过 20%，本条为 职工 {d.Staff}% / 居民 {d.Resident}%，请核对本地执行口径。");
+            }
+        }
+        if (d.Restricted)
+            row.Note = Combine(row.Note, "限支付范围用药：须符合备注所述限定条件方可纳入医保支付。");
+        if (d.Std == "*")
+            row.Note = Combine(row.Note, "支付标准为「*」：按政策不得公开，以医保结算系统为准。");
+        else if (!string.IsNullOrWhiteSpace(d.Std))
+            row.Note = Combine(row.Note, $"医保支付标准：{d.Std}");
+        if (row.Tone == ToneOk) row.Note = Combine(row.Note, "未填金额：仅核对药品目录归属与医保口径。");
+        return row;
+    }
+
+    private static ComplianceRow BuildCommercialRow(ComplianceLine ln, DrugCommercial c)
+    {
+        return new ComplianceRow
+        {
+            LineNo = ln.LineNo,
+            Raw = ln.Raw,
+            Name = c.Name + (c.Brand.Length > 0 && c.Brand != "无" ? $"（{c.Brand}）" : ""),
+            Qty = ln.Qty,
+            Amount = ln.Amount,
+            Category = "药品",
+            Tone = ToneCheck,
+            Verdict = "商保创新药",
+            PayText = "基本医保不予支付",
+            Title = "商保创新药：基本医保 / 生育 / 工伤保险基金不予支付",
+            Note = "属《商业健康保险创新药品目录》品种，需由患者自费或由商业健康保险支付，收费前须告知并签字确认；可纳入双通道管理，可不纳入按病种付费。",
+            Basis = $"医保药品目录（33号）· 商保创新药目录 第 {c.Seq} 号 · 有效期 {c.Valid}",
+        };
+    }
+
+    private static ComplianceRow BuildDecoctionRow(ComplianceLine ln, DrugDecoction d)
+    {
+        var row = new ComplianceRow
+        {
+            LineNo = ln.LineNo,
+            Raw = ln.Raw,
+            Name = d.Name,
+            Qty = ln.Qty,
+            Amount = ln.Amount,
+            Category = "中药饮片",
+            Basis = $"医保药品目录（33号）· 基金予以支付的中药饮片 第 {d.Seq} 号" + (d.SingleNoPay ? " · 标注 □" : ""),
+            PayText = d.SingleNoPay ? "单味不支付" : "饮片（基金支付）",
+        };
+        if (d.SingleNoPay)
+        {
+            row.Tone = ToneCheck;
+            row.Verdict = "饮片·单味不付";
+            row.Title = "标注 □ 的饮片：单独使用统筹基金不予支付，全部由这类饮片组成的处方也不予支付";
+            row.Note = "核对处方组成：与其他饮片组成复方且非全部由 □ 类饮片组成时可按政策支付。";
+        }
+        else
+        {
+            row.Tone = ToneOk;
+            row.Verdict = "饮片";
+            row.Title = "属基金予以支付的中药饮片";
+        }
+        return row;
+    }
+
+    private static ComplianceRow BuildTransitionRow(ComplianceLine ln, DrugTransition t)
+    {
+        return new ComplianceRow
+        {
+            LineNo = ln.LineNo,
+            Raw = ln.Raw,
+            Name = t.Name,
+            Qty = ln.Qty,
+            Amount = ln.Amount,
+            Category = "药品",
+            Tone = ToneInfo,
+            Verdict = "过渡期药",
+            PayText = $"过渡期至 {t.Until}",
+            Title = $"过渡期药品：{t.Until} 前医保基金可按原支付标准继续支付",
+            Note = "过渡期结束后按新版目录口径执行（可能转为自费或调减支付标准），请核对收费日期。"
+                   + (string.IsNullOrWhiteSpace(t.Note) ? "" : "限定支付范围：" + t.Note),
+            Basis = $"医保药品目录（33号）· 过渡期药品 · 支付标准 {t.StdText}",
+        };
     }
 
     private static ComplianceRow BuildUnknown(ComplianceLine ln, int ambiguous)

@@ -36,6 +36,12 @@ public class AppState
     /// </summary>
     public DezhouDraftStore DezhouDraft { get; } = new();
 
+    /// <summary>德州市医疗服务项目支付目录（德医保发〔2026〕32号）—— 与 <see cref="Dezhou"/> 按编码双轨关联</summary>
+    public PayCatalogStore Pay { get; } = new();
+
+    /// <summary>德州市医保药品目录（德医保发〔2026〕33号）—— 独立于物价库的药品支付目录</summary>
+    public DrugCatalogStore Drug { get; } = new();
+
     /// <summary>
     /// 前台消息中心（data/notice.json）：后台在本机编辑发布，局域网内的前台页面轮询取回。
     /// 它是运营数据而非业务数据，因此**不进** <see cref="DataCatalog"/> 白名单，也不参与 ReloadAll。
@@ -141,6 +147,10 @@ public class AppState
         Dezhou.Load();
         DezhouDraft.InvalidateCompare();   // 旧版物价换了，比对缓存必须一起失效
         DezhouDraft.Load();
+
+        progress?.Invoke(35, "正在重载医保支付目录与药品目录…");
+        Pay.Load();
+        Drug.Load();
 
         progress?.Invoke(40, "正在重载送检指引…");
         Zhijian.Load();

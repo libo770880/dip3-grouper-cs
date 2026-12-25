@@ -53,6 +53,8 @@ public static class DataHealth
         CheckDiseaseConfig(r, root);
         CheckLixiang(r, state);
         CheckDezhou(r, state);
+        CheckPay(r);
+        CheckDrug(r);
         CheckGuifan(r);
         CheckWuhao(r, state);
         CheckZhijian(r, state);
@@ -155,6 +157,79 @@ public static class DataHealth
         catch (Exception ex)
         {
             r.Checks.Add(new HealthCheck { Label = "德州物价 dezhou-price.json", Status = Bad, Detail = "JSON 解析失败：" + ex.Message, Hint = "用备份还原或重新导入。" });
+        }
+    }
+
+    /// <summary>德州支付目录（32 号）：与物价库双轨，缺文件只提醒不报错（旧版本数据包可能没有）。</summary>
+    private static void CheckPay(DataHealthReport r)
+    {
+        var path = AppPaths.DezhouPayFile;
+        if (!File.Exists(path))
+        {
+            r.Checks.Add(new HealthCheck
+            {
+                Label = "德州支付目录 dezhou-pay.json（32号）", Status = Info,
+                Detail = "文件不存在（医保支付口径不可用，其他页面不受影响）", Hint = "在「数据更新」中拉取或从备份还原。",
+            });
+            return;
+        }
+        try
+        {
+            var f = Js.ReadJsonFile<PayCatalogFile>(path);
+            var items = f?.Items ?? new List<PayCatalogItem>();
+            if (items.Count == 0)
+            {
+                r.Checks.Add(new HealthCheck { Label = "德州支付目录 dezhou-pay.json（32号）", Status = Warn, Detail = "没有解析到任何支付目录条目" });
+                return;
+            }
+            r.Checks.Add(new HealthCheck
+            {
+                Label = "德州支付目录 dezhou-pay.json（32号）", Status = Ok,
+                Detail = $"{items.Count:N0} 条 · 医保支付 {items.Count(i => i.Covered):N0} / 不予支付 {items.Count(i => !i.Covered):N0}"
+                         + $" · 甲类 {items.Count(i => i.PayClass == "甲"):N0} / 乙类 {items.Count(i => i.PayClass == "乙"):N0}"
+                         + $" · 限额 {items.Count(i => i.Capped):N0} · 过渡期 {items.Count(i => i.Transition):N0} · {SizeText(new FileInfo(path).Length)}",
+            });
+        }
+        catch (Exception ex)
+        {
+            r.Checks.Add(new HealthCheck { Label = "德州支付目录 dezhou-pay.json（32号）", Status = Bad, Detail = "JSON 解析失败：" + ex.Message, Hint = "用备份还原或重新导入。" });
+        }
+    }
+
+    /// <summary>医保药品目录（33 号）：品种 + 饮片 + 商保创新药 + 过渡期。</summary>
+    private static void CheckDrug(DataHealthReport r)
+    {
+        var path = AppPaths.DrugCatalogFile;
+        if (!File.Exists(path))
+        {
+            r.Checks.Add(new HealthCheck
+            {
+                Label = "医保药品目录 drug-catalog.json（33号）", Status = Info,
+                Detail = "文件不存在（「医保药品」页为空，其他页面不受影响）", Hint = "在「数据更新」中拉取或从备份还原。",
+            });
+            return;
+        }
+        try
+        {
+            var f = Js.ReadJsonFile<DrugCatalogFile>(path);
+            var items = f?.Items ?? new List<DrugItem>();
+            if (items.Count == 0)
+            {
+                r.Checks.Add(new HealthCheck { Label = "医保药品目录 drug-catalog.json（33号）", Status = Warn, Detail = "没有解析到任何药品品种" });
+                return;
+            }
+            var dec = f?.Decoctions ?? new List<DrugDecoction>();
+            r.Checks.Add(new HealthCheck
+            {
+                Label = "医保药品目录 drug-catalog.json（33号）", Status = Ok,
+                Detail = $"{items.Count:N0} 个品种 · 甲类 {items.Count(i => i.PayClass == "甲"):N0} / 乙类 {items.Count(i => i.PayClass == "乙"):N0}"
+                         + $" · 饮片 {dec.Count:N0}（□ 单味不付 {dec.Count(d => d.SingleNoPay):N0}）"
+                         + $" · 商保创新药 {f?.Commercial?.Count ?? 0} · 过渡期药 {f?.Transition?.Count ?? 0} · {SizeText(new FileInfo(path).Length)}",
+            });
+        }
+        catch (Exception ex)
+        {
+            r.Checks.Add(new HealthCheck { Label = "医保药品目录 drug-catalog.json（33号）", Status = Bad, Detail = "JSON 解析失败：" + ex.Message, Hint = "用备份还原或重新导入。" });
         }
     }
 

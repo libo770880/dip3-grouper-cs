@@ -78,6 +78,7 @@ public partial class MainWindow : Window
             ThemeManager.Changed -= OnThemeApplied;
             _noticeTimer?.Stop();
         };
+        Loaded += (_, _) => InitFirstGuide();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -121,7 +122,8 @@ public partial class MainWindow : Window
         var logical = ActualWidth / (UiScale.Current > 0 ? UiScale.Current : 1.0);
         // 标题栏多了一个速查入口（~180px）：把紧凑档的阈值上移，1300 时也收起文字提示、只留图标+键帽，
         // 保证 6 个页签与右侧操作区互不挤压。
-        int mode = logical < 1000 ? 2 : logical < 1340 ? 1 : 0;
+        // 2026-12-25：新增「医保药品」页签（第 7 个），阈值各上移约 100px，1366 宽自动落到档 1。
+        int mode = logical < 1100 ? 2 : logical < 1450 ? 1 : 0;
         if (mode == _navCompact) return;
         _navCompact = mode;
 
@@ -133,7 +135,7 @@ public partial class MainWindow : Window
 
         double pad = mode == 0 ? 15 : mode == 1 ? 8 : 5;
         double size = mode == 2 ? 11.5 : mode == 1 ? 13.5 : 14;
-        foreach (var rb in new[] { NavSingle, NavBatch, NavLib, NavLx, NavDz, NavGf })
+        foreach (var rb in new[] { NavSingle, NavBatch, NavLib, NavLx, NavDz, NavDrug, NavGf })
         {
             rb.Padding = new Thickness(pad, 0, pad, 0);
             rb.FontSize = size;
@@ -596,10 +598,53 @@ public partial class MainWindow : Window
 
         if (NoticePopup.IsOpen) RenderNoticeList();
 
-        TxtNoticeFoot.Text = _noticeStatus.Length > 0
+        var latestDiff = UpdateDiffDigestStore.Shared.Latest;
+        TxtNoticeFoot.Text = (_noticeStatus.Length > 0
             ? _noticeStatus
             : $"最后刷新 {DateTime.Now:HH:mm} · 共 {_noticeItems.Count} 条"
-              + (online ? "" : " · 未配置数据源");
+              + (online ? "" : " · 未配置数据源"))
+            + (latestDiff == null ? "" : $" · 本机更新：{latestDiff.Title}");
+        BtnNotice.ToolTip = (!online ? "通知公告：未配置数据源地址"
+            : n > 0 ? $"通知公告：{n} 条未读"
+            : "通知公告")
+            + (latestDiff == null ? "" : $"\n最近数据更新：{latestDiff.OneLine}（后台 → 数据体检 查看明细）");
+    }
+
+    /// <summary>通知面板里的「本机数据更新差异」卡片（非服务器公告，来自真实落库记录）。</summary>
+    private FrameworkElement BuildLocalDiffRow(UpdateDiffEntry e)
+    {
+        var lines = new List<string> { e.Summary };
+        foreach (var l in e.Lines.Take(5))
+            lines.Add($"  [{l.Change}] {l.Name}");
+        if (e.Lines.Count > 5) lines.Add($"  …… 其余 {e.Lines.Count - 5} 条可在后台「数据体检」查看");
+        return new Border
+        {
+            CornerRadius = new CornerRadius(7),
+            Background = Brush("B.AccentSoft", Brushes.LightBlue),
+            BorderBrush = Brush("B.Accent", Brushes.Blue),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(9, 7, 9, 7),
+            Margin = new Thickness(0, 0, 0, 8),
+            Child = new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "本机数据更新 · " + e.Title,
+                        FontSize = 12, FontWeight = FontWeights.Bold,
+                        Foreground = Brush("B.Accent", Brushes.Blue),
+                    },
+                    new TextBlock
+                    {
+                        Text = string.Join("\n", lines),
+                        FontSize = 11.5, LineHeight = 18, TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 4, 0, 0),
+                        Foreground = Brush("B.Text", Brushes.Black),
+                    },
+                },
+            },
+        };
     }
 
     /// <summary>重画消息列表。</summary>
@@ -607,8 +652,10 @@ public partial class MainWindow : Window
     {
         NoticeList.Children.Clear();
         TxtNoticeHead.Text = _noticeItems.Count == 0 ? "通知公告" : $"通知公告 · {_noticeItems.Count} 条";
+        var latestDiff = UpdateDiffDigestStore.Shared.Latest;
+        if (latestDiff != null) NoticeList.Children.Add(BuildLocalDiffRow(latestDiff));
 
-        if (_noticeItems.Count == 0)
+        if (_noticeItems.Count == 0 && latestDiff == null)
         {
             NoticeList.Children.Add(new TextBlock
             {
@@ -842,6 +889,7 @@ public partial class MainWindow : Window
             () => { ViewDz.EnsureLoaded();  WarmPage(ViewDz,  w, h, "德州物价"); },
             () => { ViewLx.EnsureLoaded();  WarmPage(ViewLx,  w, h, "立项指南"); },
             () => { ViewGf.EnsureLoaded();  WarmPage(ViewGf,  w, h, "技术规范"); },
+            () => { ViewDrug.EnsureLoaded(); WarmPage(ViewDrug, w, h, "医保药品"); },
         });
 
         void Step()
@@ -904,8 +952,19 @@ public partial class MainWindow : Window
     /// <summary>诊断用（--show）：直接切到指定页（dz=德州物价 / lx=立项 / gf=规范），供外部探针做鼠标级验证。</summary>
     internal void DiagOpenPage(string page)
     {
+        // 探针 / 自检模式不触发真实用户的「首次上手引导」，也不写标记文件
+        FirstRunGuideStore.Shared.Suppress();
+        FirstGuideLayer.Visibility = Visibility.Collapsed;
         // --show dz:slow —— 白块滑动放慢到 3s，供外部截图探针逐帧核对补间
         Console.WriteLine("[show] page=" + page);
+        // firstguide[:0|1|2] = 强行展示首次引导的第 N 步（仅供离屏截图核对）
+        if ((page ?? "").StartsWith("firstguide", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = (page ?? "").Split(':');
+            var step = parts.Length > 1 && int.TryParse(parts[1], out var n) ? n : 0;
+            DiagShowFirstGuide(step);
+            return;
+        }
         // jd = 立项指南页的「解读辅导」视图（外部探针/人工核对检查更新入口时用）
         if (string.Equals(page, "jd", StringComparison.OrdinalIgnoreCase))
         {
@@ -924,6 +983,7 @@ public partial class MainWindow : Window
         {
             "lx" => NavLx,
             "gf" => NavGf,
+            "drug" => NavDrug,
             "lib" => NavLib,
             "batch" => NavBatch,
             "single" => NavSingle,
@@ -944,7 +1004,7 @@ public partial class MainWindow : Window
         NavLx.IsChecked = true;
         // 自检 / 探针窗口没有走到 OnContentRendered，页签互斥组可能还没把其它按钮取消选中；
         // 显式清掉再 ShowView，否则会同时显示两页（或目标页仍是 Collapsed）。
-        foreach (var rb in new[] { NavSingle, NavBatch, NavLib, NavDz, NavGf })
+        foreach (var rb in new[] { NavSingle, NavBatch, NavLib, NavDz, NavDrug, NavGf })
             if (rb != null) rb.IsChecked = false;
         NavLx.IsChecked = true;
         ShowView();
@@ -956,6 +1016,9 @@ public partial class MainWindow : Window
 
     /// <summary>自检 / 探针专用：立项指南页实例。</summary>
     internal Views.LixiangView LxViewForTest => ViewLx;
+
+    /// <summary>自检 / 探针专用：医保药品目录页实例。</summary>
+    internal Views.DrugCatalogView DrugViewForTest => ViewDrug;
 
     /// <summary>
     /// 诊断 / 自检窗口标记：关闭时**不问**「最小化到托盘还是退出」、也不收进托盘，直接退出。
@@ -1013,6 +1076,7 @@ public partial class MainWindow : Window
         var lib = NavLib.IsChecked == true;
         var lx = NavLx.IsChecked == true;
         var dz = NavDz.IsChecked == true;
+        var drug = NavDrug.IsChecked == true;
         var gf = NavGf.IsChecked == true;
 
         ViewSingle.Visibility = single ? Visibility.Visible : Visibility.Collapsed;
@@ -1020,6 +1084,7 @@ public partial class MainWindow : Window
         ViewLib.Visibility = lib ? Visibility.Visible : Visibility.Collapsed;
         ViewLx.Visibility = lx ? Visibility.Visible : Visibility.Collapsed;
         ViewDz.Visibility = dz ? Visibility.Visible : Visibility.Collapsed;
+        ViewDrug.Visibility = drug ? Visibility.Visible : Visibility.Collapsed;
         ViewGf.Visibility = gf ? Visibility.Visible : Visibility.Collapsed;
 
         // 进入过渡：目标页内容淡入（Opacity 动画由渲染线程合成，载入卡 UI 线程时也在动）
@@ -1028,11 +1093,12 @@ public partial class MainWindow : Window
             : lib ? ViewLib
             : lx ? ViewLx
             : dz ? ViewDz
+            : drug ? ViewDrug
             : gf ? ViewGf
             : null;
         if (target != null) FadeIn(target);
 
-        var key = single ? "single" : batch ? "batch" : lib ? "lib" : lx ? "lx" : dz ? "dz" : gf ? "gf" : "";
+        var key = single ? "single" : batch ? "batch" : lib ? "lib" : lx ? "lx" : dz ? "dz" : drug ? "drug" : gf ? "gf" : "";
         if (key.Length == 0) return;
 
         // 已经进过的页：界面（含首屏行）早已建好，切回来只是可见性切换，不用再亮进度条
@@ -1043,7 +1109,7 @@ public partial class MainWindow : Window
         }
 
         // 单条 / 批量分组没有大数据页，首次进入也不需要进度条
-        if (!(lib || lx || dz || gf)) return;
+        if (!(lib || lx || dz || drug || gf)) return;
 
         // ⚠ 轮次序号只能在「确认是首次进入」之后推进。
         // 一次导航可能触发两遍 ShowView（RadioButton 换组时 Unchecked / Checked 各来一次），
@@ -1075,6 +1141,7 @@ public partial class MainWindow : Window
                 if (lib) ViewLib.EnsureLoaded();
                 if (lx) ViewLx.EnsureLoaded();
                 if (dz) ViewDz.EnsureLoaded();
+                if (drug) ViewDrug.EnsureLoaded();
                 if (gf) ViewGf.EnsureLoaded();
                 loadMs = l.ElapsedMilliseconds;
 
@@ -1338,6 +1405,13 @@ public partial class MainWindow : Window
 
     private void OnMainKey(object sender, KeyEventArgs e)
     {
+        // 首次上手引导期间：Enter/空格下一步，Esc 跳过，不触发其它快捷键
+        if (FirstGuideLayer.Visibility == Visibility.Visible)
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; CloseFirstGuide(); }
+            else if (e.Key == Key.Enter || e.Key == Key.Space) { e.Handled = true; OnFirstGuideNext(null, null); }
+            return;
+        }
         // Ctrl+K：全局速查（病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗）
         if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
@@ -1361,6 +1435,17 @@ public partial class MainWindow : Window
     // ==================================================================
     private List<QuickHit> _quickHits = new();
     private int _quickIndex = -1;
+    private readonly QuickFavoritesStore _quickFav = new();
+    private readonly QuickHistoryStore _quickHist = new();
+
+    internal QuickFavoritesStore QuickFavStore => _quickFav;
+    internal QuickHistoryStore QuickHistStore => _quickHist;
+    internal bool ToggleFavoriteForTest(QuickHit h)
+    {
+        var on = _quickFav.Toggle(h);
+        RenderQuick(TxtQuick.Text ?? "");
+        return on;
+    }
 
     /// <summary>诊断/自检用：速查浮层根元素</summary>
     internal FrameworkElement QuickPanelRoot => QuickPanel;
@@ -1457,10 +1542,10 @@ public partial class MainWindow : Window
 
     private void HighlightQuick()
     {
-        for (var i = 0; i < QuickList.Children.Count; i++)
+        foreach (var child in QuickList.Children)
         {
-            if (QuickList.Children[i] is not Border b) continue;
-            var on = i == _quickIndex;
+            if (child is not Border b || b.Tag is not int idx) continue;
+            var on = idx == _quickIndex;
             b.Background = on
                 ? Application.Current?.TryFindResource("B.AccentSoft") as Brush
                 : Brushes.Transparent;
@@ -1478,13 +1563,65 @@ public partial class MainWindow : Window
         var q = (query ?? "").Trim();
         if (q.Length == 0)
         {
-            QuickList.Children.Add(new TextBlock
+            var favs = _quickFav.Items.Select(f => f.ToHit()).ToList();
+            var hist = _quickHist.Queries;
+            if (favs.Count == 0 && hist.Count == 0)
             {
-                Text = "输入编码、名称或拼音（如 心脏移植 / xzyz / 0133 / 静脉输液 / 纱布），一次搜遍五个库。\n选中某条按 Enter 直接跳到对应页面并定位到它。",
-                FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(8, 14, 8, 14),
-            }.ThFg("B.Faint"));
-            TxtQuickCount.Text = "";
+                QuickList.Children.Add(new TextBlock
+                {
+                    Text = "输入编码、名称或拼音（如 心脏移植 / xzyz / 0133 / 静脉输液 / 纱布），一次搜遍七个库（含医保支付目录 / 医保药品目录）。\n选中某条按 Enter 直接跳到对应页面并定位；点右侧 ☆ 可收藏为「我的常用」。",
+                    FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(8, 14, 8, 14),
+                }.ThFg("B.Faint"));
+                TxtQuickCount.Text = "";
+                return;
+            }
+            var favIdx = 0;
+            if (favs.Count > 0)
+            {
+                QuickList.Children.Add(QuickSection($"我的常用 · {favs.Count}"));
+                foreach (var h in favs)
+                {
+                    var hit = h;
+                    var card = QuickRow(hit, favIdx, favMode: true);
+                    card.Tag = favIdx;
+                    card.MouseLeftButtonUp += (_, _) => CommitQuick(hit);
+                    card.Cursor = Cursors.Hand;
+                    QuickList.Children.Add(card);
+                    _quickHits.Add(hit);
+                    favIdx++;
+                }
+            }
+            if (hist.Count > 0)
+            {
+                QuickList.Children.Add(QuickSection("最近搜索"));
+                foreach (var word in hist)
+                {
+                    var w = word;
+                    var row = new Border
+                    {
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(10, 6, 10, 6),
+                        Margin = new Thickness(0, 0, 0, 2),
+                        Child = new TextBlock
+                        {
+                            Text = "⌕  " + w, FontSize = 12.5,
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        }.ThFg("B.Muted"),
+                        Cursor = Cursors.Hand,
+                    };
+                    row.MouseLeftButtonUp += (_, _) =>
+                    {
+                        TxtQuick.Text = w;
+                        RenderQuick(w);
+                        TxtQuick.Focus();
+                    };
+                    QuickList.Children.Add(row);
+                }
+            }
+            _quickIndex = favs.Count > 0 ? 0 : -1;
+            HighlightQuick();
+            TxtQuickCount.Text = favs.Count > 0 ? $"常用 {favs.Count} 条" : $"最近 {hist.Count} 条";
             return;
         }
 
@@ -1494,7 +1631,7 @@ public partial class MainWindow : Window
         {
             QuickList.Children.Add(new TextBlock
             {
-                Text = $"没有找到「{q}」相关记录（病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗）。\n换个写法，或只输编码前几位 / 拼音首字母试试。",
+                Text = $"没有找到「{q}」相关记录（病种库 / 立项指南 / 德州物价 / 技术规范 / 基本物耗 / 医保支付目录 / 医保药品目录）。\n换个写法，或只输编码前几位 / 拼音首字母试试。",
                 FontSize = 12, LineHeight = 20, TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(8, 14, 8, 14),
             }.ThFg("B.Muted"));
@@ -1502,18 +1639,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        var libOrder = new[] { QuickSearch.LibDezhou, QuickSearch.LibLixiang, QuickSearch.LibDisease, QuickSearch.LibGuifan, QuickSearch.LibWuhao };
+        var libOrder = new[] { QuickSearch.LibDezhou, QuickSearch.LibDrug, QuickSearch.LibPay, QuickSearch.LibLixiang, QuickSearch.LibDisease, QuickSearch.LibGuifan, QuickSearch.LibWuhao };
         var idx = 0;
         foreach (var lib in libOrder)
         {
             var items = _quickHits.Where(h => h.Lib == lib).ToList();
             if (items.Count == 0) continue;
-            QuickList.Children.Add(new TextBlock
-            {
-                Text = $"{QuickSearch.LibLabelOf(lib)} · {items.Count}",
-                FontSize = 11, FontWeight = FontWeights.Bold,
-                Margin = new Thickness(8, 8, 8, 4),
-            }.ThFg("B.Muted"));
+            QuickList.Children.Add(QuickSection($"{QuickSearch.LibLabelOf(lib)} · {items.Count}"));
             foreach (var h in items)
             {
                 var hit = h;
@@ -1530,12 +1662,29 @@ public partial class MainWindow : Window
         TxtQuickCount.Text = $"{_quickHits.Count} 条";
     }
 
-    /// <summary>速查结果的一行：图标字 + 名称 + 编码/副标题</summary>
-    private Border QuickRow(QuickHit h, int index)
+    private static TextBlock QuickSection(string text) => new TextBlock
+    {
+        Text = text, FontSize = 11, FontWeight = FontWeights.Bold,
+        Margin = new Thickness(8, 8, 8, 4),
+    }.ThFg("B.Muted");
+
+    /// <summary>在结果行点 ☆ / ★ 收藏；在「我的常用」里点 ✕ 取消收藏。不关闭速查浮层。</summary>
+    private void ToggleStar(QuickHit h, bool favMode)
+    {
+        var key = QuickFavorite.From(h).Key;
+        if (favMode) _quickFav.Remove(key);
+        else _quickFav.Toggle(h);
+        RenderQuick(TxtQuick.Text ?? "");
+        TxtQuick.Focus();
+    }
+
+    /// <summary>速查结果的一行：图标字 + 名称 + 编码/副标题 + 收藏星标</summary>
+    private Border QuickRow(QuickHit h, int index, bool favMode = false)
     {
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var icon = new Border
@@ -1571,12 +1720,32 @@ public partial class MainWindow : Window
             Margin = new Thickness(10, 0, 4, 0),
         }.ThFg("B.Faint");
 
+        var starred = _quickFav.Has(h);
+        var star = new TextBlock
+        {
+            Text = favMode ? "✕" : starred ? "★" : "☆",
+            FontSize = 15,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Width = 26, Height = 26,
+            Margin = new Thickness(4, 0, 0, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = favMode ? "取消收藏" : starred ? "取消收藏" : "加入「我的常用」",
+        }.ThFg(starred && !favMode ? "B.Warn" : "B.Faint");
+        star.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ToggleStar(h, favMode);
+        };
+
         Grid.SetColumn(icon, 0);
         Grid.SetColumn(texts, 1);
         Grid.SetColumn(code, 2);
+        Grid.SetColumn(star, 3);
         g.Children.Add(icon);
         g.Children.Add(texts);
         g.Children.Add(code);
+        g.Children.Add(star);
 
         return new Border
         {
@@ -1594,6 +1763,7 @@ public partial class MainWindow : Window
     internal void CommitQuick(QuickHit hit)
     {
         if (hit == null) return;
+        _quickHist.Add(string.IsNullOrWhiteSpace(hit.Query) ? hit.Title : hit.Query);
         CloseQuick();
         NavigateQuick(hit);
     }
@@ -1618,6 +1788,15 @@ public partial class MainWindow : Window
             case QuickSearch.LibGuifan:
                 NavGf.IsChecked = true;
                 ViewGf.Locate(string.IsNullOrEmpty(hit.CodeKey) ? hit.Query : hit.CodeKey);
+                break;
+            case QuickSearch.LibPay:
+                // 32 号支付目录命中：跳德州物价页并按编码定位，支付类别 / 先自付两列就在表里
+                NavDz.IsChecked = true;
+                ViewDz.Locate(string.IsNullOrEmpty(hit.CodeKey) ? hit.Query : hit.CodeKey);
+                break;
+            case QuickSearch.LibDrug:
+                NavDrug.IsChecked = true;
+                ViewDrug.Locate(hit.Query);
                 break;
             case QuickSearch.LibWuhao:
                 // 基本物耗没有独立页：打开右侧工具栏 → 基本物耗指引，并落到「判定」页
@@ -1703,4 +1882,92 @@ public partial class MainWindow : Window
         if (_admin.WindowState == WindowState.Minimized) _admin.WindowState = WindowState.Normal;
         _admin.Activate();
     }
+
+    // ==================================================================
+    // 首次上手引导（3 步轻量浮层，只显示一次；标记存 data/first-run-guide.json）
+    // ==================================================================
+    private const int FirstGuideCount = 3;
+    private int _firstGuideStep;
+
+    private static readonly (string Icon, string Title, string Body, string Tip)[] FirstGuidePages =
+    {
+        ("搜", "一个搜索框，搜遍七个库",
+         "按 Ctrl+K 随时打开全局速查：病种库、立项指南、德州物价、技术规范、基本物耗，一次输入全部命中。\n常用项目点右侧 ☆ 收藏，下次空搜索直接从「我的常用」进入。",
+         "快捷键：Ctrl+K 打开 · Enter 直达对应页 · Esc 关闭"),
+        ("查", "物价与收费，一次查清",
+         "德州物价支持新旧比对与本院级别切换，可导出「本院受影响清单」；收费合规自查支持粘贴或导入 Excel，一键导出整改清单、AI 整改说明与患者费用解释单。",
+         "入口：左侧「德州物价」「收费合规自查」"),
+        ("更", "更新有差异，换机不丢数据",
+         "在线更新后会自动生成「数据更新差异摘要」，在后台「数据体检」里可查看并导出；本机收藏、速查历史、更新记录都纳入本机数据备份迁移。",
+         "入口：右上角「更多」→ 数据体检 / 本机数据备份迁移"),
+    };
+
+    private void InitFirstGuide()
+    {
+        if (!FirstRunGuideStore.Shared.ShouldShow()) return;
+        _firstGuideStep = 0;
+        RenderFirstGuide();
+        FirstGuideLayer.Visibility = Visibility.Visible;
+    }
+
+    private void RenderFirstGuide()
+    {
+        var step = Math.Max(0, Math.Min(FirstGuideCount - 1, _firstGuideStep));
+        var page = FirstGuidePages[step];
+        TxtGuideStep.Text = $"{step + 1} / {FirstGuideCount}";
+        TxtGuideIcon.Text = page.Icon;
+        TxtGuideTitle.Text = page.Title;
+        TxtGuideBody.Text = page.Body;
+        TxtGuideTip.Text = page.Tip;
+        BtnGuideNext.Content = step == FirstGuideCount - 1 ? "开始使用" : "下一步";
+
+        GuideDots.Children.Clear();
+        for (var i = 0; i < FirstGuideCount; i++)
+        {
+            GuideDots.Children.Add(new Border
+            {
+                Width = i == step ? 20 : 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = (Brush)FindResource(i == step ? "B.Accent" : "B.BorderStrong"),
+            });
+        }
+    }
+
+    private void OnFirstGuideNext(object sender, RoutedEventArgs e)
+    {
+        if (FirstGuideLayer.Visibility != Visibility.Visible) return;
+        if (_firstGuideStep < FirstGuideCount - 1)
+        {
+            _firstGuideStep++;
+            RenderFirstGuide();
+            return;
+        }
+        CloseFirstGuide();
+    }
+
+    private void OnFirstGuideSkip(object sender, RoutedEventArgs e) => CloseFirstGuide();
+
+    private void OnFirstGuideBackdrop(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource == FirstGuideLayer) CloseFirstGuide();
+    }
+
+    private void CloseFirstGuide()
+    {
+        FirstGuideLayer.Visibility = Visibility.Collapsed;
+        FirstRunGuideStore.Shared.MarkShown();
+    }
+
+    /// <summary>诊断：强行展示指定步骤的首次引导（只内存展示，不写标记文件）。</summary>
+    internal void DiagShowFirstGuide(int step)
+    {
+        FirstRunGuideStore.Shared.Suppress();
+        _firstGuideStep = Math.Max(0, Math.Min(FirstGuideCount - 1, step));
+        RenderFirstGuide();
+        FirstGuideLayer.Visibility = Visibility.Visible;
+    }
+
+    internal void DiagSuppressFirstGuide() => FirstRunGuideStore.Shared.Suppress();
 }

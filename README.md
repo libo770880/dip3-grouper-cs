@@ -4218,6 +4218,11 @@ exe/dll 构造增量包验证 `Prepare` 收数据拒私有、完整包收数据�
   所以补全主源只能用 contents API。
 - GitHub：Release v1.5.19（id 496980740），六资产 uploaded 且 digest 与本地一致；`main` 经 Git Data API
   单提交推送（树与本地 `HEAD^{tree}` 相同）。git 通道在沙箱被拦，故用 blobs → trees → commits → PATCH ref。
+- 同日二次发布（补 GitHub contents API 备源后重打资产）：Gitee `master` = `cb2481a`，附件旧 id 4343928…4343944
+  删除后重传（新 id 4344596 / 4344606 / 4344607 / 4344608 / 4344611 / 4344612，大小与上表一致）；
+  GitHub `main` = `7095e75`（经 API 单提交，remote 旧对象本地不存在，diff 基取本地 `cf46aa0`），
+  旧资产按 digest 不符自动删除重传，六个 digest 与本地一致。两处 `SHA256SUMS` 经复核均为上表新值；
+  `verify_update` 探针复跑 PASS（latest=v1.5.19、delta 993,931 / 981,956 B 下载校验通过、1.5.14 x86 退整包）。
 
 ## 10. HTTP 接口一览
 

@@ -4114,11 +4114,23 @@ Core 纯函数引擎 + Desktop 交互层，自检 **146/146 PASS**：
 解释单接入、速查七库 + 药品页五页签/定位/导航、药品页筛选与列按栏目个性化）；离屏截图见 `_probe/v1518/`
 （药品页 5 页签 + 检索、物价页新两列 + 支付筛选、合规自查医保口径、速查七库）。
 
-**发布产物**（`dist/release/`，均已写入 `SHA256SUMS`）：整包 `DIP3-Desktop-v1.5.18-x64.zip` 80,774,081 B /
-`-x86.zip` 75,140,000 B；增量包 `DIP3-Desktop-delta-v1.5.17-to-v1.5.18-x64.zip` 986,540 B /
-`-x86.zip` 974,583 B（各 4 个程序文件：Core.dll / Desktop.dll / Desktop.exe / deps.json）。
-整包从干净暂存目录打包（不含 `settings.json` 等本机私有文件与 `data/_backup`），三份新数据文件随包。
-x64 / x86 发布目录与源码构建自检均 152/152 PASS。
+**发布产物**（`dist/release/`，均已写入 `SHA256SUMS`）：整包 `DIP3-Desktop-v1.5.18-x64.zip` 80,774,081 B
+（`6c7ac6ff…0b6`）/ `-x86.zip` 75,140,000 B（`83be2870…75b`）；增量包
+`DIP3-Desktop-delta-v1.5.16-to-v1.5.18-x64.zip` 986,544 B（`f88786d8…b7c`）/ `-x86.zip` 974,582 B
+（`b754cd43…fff`）（各 1 个 manifest + 4 个程序文件：Core.dll / Desktop.dll / Desktop.exe / deps.json）；
+本地另有 `delta-v1.5.17-to-v1.5.18`。整包从干净暂存目录打包（不含 `settings.json` 等本机私有文件与 `data/_backup`），
+三份新数据文件随包。x64 / x86 发布目录与源码构建自检均 152/152 PASS。
+
+**Gitee Release v1.5.18**（2026-12-25 推送，主源 `libo1233212/dip3-grouper-cs`）：
+- 上一版 latest 为 v1.5.16，故本次直接从 v1.5.16 跨到 v1.5.18：用 Gitee v1.5.16 双架构整包作基线生成
+  `delta-v1.5.16-to-v1.5.18`（各 4 变化文件、0.9 MiB），v1.5.17 的七项升级并入 v1.5.18 说明与整包；
+- 四个资产：整包 ×2 + 增量 ×2；配额 981.1 → 删 v1.5.10 双整包（id 4245201/4245202，HTTP 204）腾 163 MB →
+  上传后约 979 MB / 1024 MB；
+- 源码用 `put-file` 逐文件同步到 `master`（SHA256SUMS + 37 个文件，含 11 个新文件 POST 新建），
+  `git diff --ignore-cr-at-eol gitee/master` 为空（仅换行归一化差异）；本地提交 `552458f`；
+- 端到端探针：latest=v1.5.18、x64/x86 从 1.5.16 均命中 delta 并下载 SHA-256 校验通过（791/507 ms）、
+  从 1.5.14 正确退回整包；四个资产匿名 HEAD 200 且大小与 SHA256SUMS 一致。
+- 未做：GitHub 回退源未同步（本次仅推 Gitee）；`data/` 三份新数据文件未入 Gitee 仓库（仅随整包）。
 
 ## 10. HTTP 接口一览
 

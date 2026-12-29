@@ -1192,21 +1192,22 @@ internal static class SelfTest
             if (lv2.Rows[0].StdUnit != 15 || lv2.Rows[0].Over != 1)
                 throw new Exception($"二级价应为 15、收 16 超收 1，实得 {lv2.Rows[0].StdUnit}/{lv2.Rows[0].Over}");
 
-            // ④ 加收项：缺主项要提示；主项在时按公式价（12 × 20% 四舍五入 = 2 元）通过；收高了算超收
-            var addAlone = ComplianceChecker.Check("注射费（静脉输液）-儿童（加收）\t1\t2", "3", w, dz);
+            // ④ 加收项：缺主项要提示；主项在时按主项 × 20% 精确到分（12 × 20% = 2.4 元，
+            //    不再四舍五入成 2 元）通过；收高了按 2.4 算超收
+            var addAlone = ComplianceChecker.Check("注射费（静脉输液）-儿童（加收）\t1\t2.4", "3", w, dz);
             var a0 = addAlone.Rows[0];
-            if (a0.StdUnit != 2m || a0.Tone != ComplianceChecker.ToneCheck || a0.Verdict != "加收·缺主项")
-                throw new Exception($"加收项缺主项应提示且算出公式价 2：{a0.StdUnit}/{a0.Tone}/{a0.Verdict}");
+            if (a0.StdUnit != 2.4m || a0.Tone != ComplianceChecker.ToneCheck || a0.Verdict != "加收·缺主项")
+                throw new Exception($"加收项缺主项应提示且算出金额 2.4：{a0.StdUnit}/{a0.Tone}/{a0.Verdict}");
 
             var addWithBase = ComplianceChecker.Check(
-                "注射费（静脉输液）\t1\t12\n注射费（静脉输液）-儿童（加收）\t1\t2", "3", w, dz);
+                "注射费（静脉输液）\t1\t12\n注射费（静脉输液）-儿童（加收）\t1\t2.4", "3", w, dz);
             if (addWithBase.Rows[1].Tone != ComplianceChecker.ToneOk)
-                throw new Exception($"主项在时儿童加收 2 元应通过：{addWithBase.Rows[1].Tone}/{addWithBase.Rows[1].Title}");
+                throw new Exception($"主项在时儿童加收 2.4 元应通过：{addWithBase.Rows[1].Tone}/{addWithBase.Rows[1].Title}");
 
             var addOver = ComplianceChecker.Check(
                 "注射费（静脉输液）\t1\t12\n注射费（静脉输液）-儿童（加收）\t1\t5", "3", w, dz);
-            if (addOver.Rows[1].Tone != ComplianceChecker.ToneBad || addOver.Rows[1].Over != 3m)
-                throw new Exception($"儿童加收收 5 元应超收 3：{addOver.Rows[1].Tone}/{addOver.Rows[1].Over}");
+            if (addOver.Rows[1].Tone != ComplianceChecker.ToneBad || addOver.Rows[1].Over != 2.6m)
+                throw new Exception($"儿童加收收 5 元应超收 2.6：{addOver.Rows[1].Tone}/{addOver.Rows[1].Over}");
 
             // ⑤ 重复行：通过项重复 → 疑似重复；违规项重复 → 保留违规并指出与第几行重复
             var dup = ComplianceChecker.Check(
@@ -3103,13 +3104,15 @@ internal static class SelfTest
                 var amountCells = 0;
                 var blankCells = 0;   // 官方定稿留空（加收减收政策未落地）
                 var perRule = 0;      // 「加收比例20%」且三格全空的，按主项 20% 定向核对
+                var decimalCells = 0; // 精确到分（非整数）的加收金额格
                 var textCells = new Dictionary<string, int>();   // 文字价口径计数（自主定价 / 暂不定价 …）
                 var mism = new List<string>();
                 var zeroCells = 0;
                 foreach (var it in addItems)
                 {
-                    var isPct20 = (it.Usage ?? "").Replace(" ", "").Contains("加收比例20%");
+                    var ratio = DezhouPriceStore.NoteRatio(it);
                     var missing = 0;
+                    var checkedRatio = false;
                     foreach (var key in new[] { "price3", "price2", "price1" })
                     {
                         var shown = z.PriceOf(it, key);
@@ -3135,24 +3138,34 @@ internal static class SelfTest
                             zeroCells++;
                             mism.Add($"{it.Code}/{key} 价格 ≤ 0「{shown}」—— 加收项不该出现非正值");
                         }
-                    }
 
-                    // 「加收比例20%。」但三格全空：说明官方把公式换算结果也一并清空了，
-                    // 此处按主项 × 20% 复核一次，确保不是转换错位（49 条属于此形态）
-                    if (isPct20 && missing == 3)
-                    {
-                        var b = z.BaseItemOf(it);
-                        if (b == null) continue;
-                        var braw = b.Price3 ?? "";
-                        if (!double.TryParse(braw.Trim(), System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out var bv) || bv <= 0)
-                            continue;
-                        perRule++;
-                        var want = (int)Math.Round(bv * 0.2, MidpointRounding.AwayFromZero);
-                        // 这里只记录「可推算值」，不塞回展示 —— 留空是官方口径
-                        if (want <= 0)
-                            mism.Add($"{it.Code} 主项 {bv} × 20% 推不出正整数加收额");
+                        // 计价说明给了「加收比例 N%」且本格原为空价：按主项同档价 × 比例 **精确到分**
+                        // 复核（不四舍五入到元）。例如 6 × 20% = 1.2 必须显示 1.2，不能显示 1；
+                        // 5.5 × 20% = 1.1 不能显示 1；2 × 20% = 0.4 不能显示 0。
+                        var raw = key switch
+                        {
+                            "price3" => it.Price3, "price2" => it.Price2, _ => it.Price1,
+                        };
+                        if (ratio is not null && string.IsNullOrWhiteSpace(raw))
+                        {
+                            var b = z.BaseItemOf(it);
+                            var braw = b is null ? "" : key switch
+                            {
+                                "price3" => b.Price3, "price2" => b.Price2, _ => b.Price1,
+                            };
+                            if (decimal.TryParse((braw ?? "").Trim(), System.Globalization.NumberStyles.Float,
+                                    System.Globalization.CultureInfo.InvariantCulture, out var bv) && bv > 0)
+                            {
+                                checkedRatio = true;
+                                var want = Math.Round(bv * (decimal)ratio.Value, 2, MidpointRounding.AwayFromZero);
+                                if (!decimal.TryParse(shown.Trim(), System.Globalization.NumberStyles.Float,
+                                        System.Globalization.CultureInfo.InvariantCulture, out var svd) || svd != want)
+                                    mism.Add($"{it.Code}/{key} 主项 {bv} × {ratio.Value * 100:0.##}% 应为 {want}，实际「{shown}」");
+                                if (want != Math.Truncate(want)) decimalCells++;
+                            }
+                        }
                     }
+                    if (checkedRatio) perRule++;
                 }
                 if (mism.Count > 0)
                     throw new Exception($"{mism.Count} 个加收价格格不合法，例如 {mism[0]}");
@@ -3184,7 +3197,7 @@ internal static class SelfTest
                 var textTotal = textCells.Values.Sum();
                 d($"正式版无公式价 · {addItems.Count:N0} 条加收项 · {amountCells:N0} 格金额合法 · " +
                   $"{textTotal:N0} 格文字口径（{string.Join(" / ", textCells.Keys.Take(3))}）· " +
-                  $"{blankCells:N0} 格官方留空（其中 {perRule:N0} 条注明「加收比例20%」三格皆空）· 比对行无公式残留");
+                  $"{blankCells:N0} 格官方留空 · {perRule:N0} 条按计价说明比例换算（{decimalCells:N0} 格精确到分、未四舍五入到元）· 比对行无公式残留");
                 return;
             }
 
@@ -3210,7 +3223,9 @@ internal static class SelfTest
                         continue;
                     }
                     cells++;
-                    if (!Regex.IsMatch(shown ?? "", @"^\d+$"))
+                    var dec = int.TryParse(rx.Match(raw.Trim()).Groups[3].Value, out var d0)
+                        ? Math.Clamp(d0, 0, 2) : 0;
+                    if (!Regex.IsMatch(shown ?? "", @"^\d+(\.\d{1,2})?$"))
                     {
                         bad++;
                         first ??= $"{it.Code}/{key} 换算结果不是金额：「{shown}」";
@@ -3227,7 +3242,12 @@ internal static class SelfTest
                         first ??= $"{it.Code}/{key} 主项价不可解析「{braw}」";
                         continue;
                     }
-                    var want = ((int)Math.Round(bv * k, MidpointRounding.AwayFromZero)).ToString();
+                    var exact = bv * k;
+                    var wantNum = Math.Round(exact, dec, MidpointRounding.AwayFromZero);
+                    var want = dec == 0 && wantNum == 0 && exact > 0
+                        ? Math.Round(exact, 2, MidpointRounding.AwayFromZero)
+                            .ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                        : wantNum.ToString(dec == 0 ? "0" : "0.##", System.Globalization.CultureInfo.InvariantCulture);
                     if (shown != want)
                     {
                         bad++;

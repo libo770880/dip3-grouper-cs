@@ -550,11 +550,13 @@ public class DezhouPriceStore
         if (colName is null) return raw;
         if (!double.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var factor)) return raw;
-        return TimesBase(it, colName, factor, depth) ?? raw;
+        var decimals = int.TryParse(m.Groups[3].Value, out var d) ? Math.Clamp(d, 0, 2) : 0;
+        return TimesBase(it, colName, factor, depth, decimals) ?? raw;
     }
 
     /// <summary>
-    /// 空价加收项：按计价说明里的「加收比例 N%」× 主项同档价算。
+    /// 空价加收项：按计价说明里的「加收比例 N%」× 主项同档价算，保留到分（两位小数），
+    /// <b>不再四舍五入取整</b> —— 官方只写了比例，没有写 ROUND(...,0)，6 × 20% 就是 1.2 而不是 1。
     /// 不是加收项、说明里没有比例、或主项取不到价 —— 一律返回 null（原样留空，显示「—」）。
     /// </summary>
     private string ResolveByNote(DezhouPriceItem it, string col, int depth)
@@ -562,34 +564,33 @@ public class DezhouPriceStore
         if (depth > 3) return null;
         var ratio = NoteRatio(it);
         if (ratio is null) return null;
-        return TimesBase(it, col, ratio.Value, depth);
+        return TimesBase(it, col, ratio.Value, depth, 2);
     }
 
     /// <summary>
-    /// 主项同档价 × 系数。
-    /// <para>正常情况四舍五入取整（与源表 <c>ROUND(...,0)</c> 和医保价格「元」口径一致）。</para>
-    /// <para>⚠ 取整后会变成 0 的必须保留小数：低单价项目的加收额不足 1 元（如胃肠灌注费 2 元 × 20%
-    /// = 0.4），照整数取整等于把加收直接抹平，表格里出现「+0 元」比空着更误导。
-    /// 这种时候给两位小数（0.4 / 0.2），既不丢钱也不会凭空造出 1 元的加收额。</para>
+    /// 主项同档价 × 系数，按 <paramref name="decimals"/> 位小数四舍五入。
+    /// <para>计价说明的比例换算传 2（精确到分）；源表 Excel 公式 <c>ROUND(...,N)</c> 按公式自己的
+    /// N 位取整，忠实还原官方公式语义。</para>
+    /// <para>公式取整位为 0 且结果是 0 而原值 &gt; 0 时保留两位小数：低单价项目加收额不足 1 元
+    ///（如胃肠灌注费 2 元 × 20% = 0.4），照整数取整等于把加收直接抹平，表格里出现「+0 元」更误导。</para>
     /// 主项缺失或本身算不出时返回 null。
     /// </summary>
-    private string TimesBase(DezhouPriceItem it, string col, double factor, int depth)
+    private string TimesBase(DezhouPriceItem it, string col, double factor, int depth, int decimals)
     {
         var b = BaseItemOf(it);
         if (b is null) return null;
         var bBase = ResolvePrice(b, col, depth + 1);             // 主项本身也可能是公式
-        if (!double.TryParse((bBase ?? "").Trim(), System.Globalization.NumberStyles.Float,
+        if (!decimal.TryParse((bBase ?? "").Trim(), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var bv)) return null;
-        var raw = bv * factor;
-        var rounded = (int)Math.Round(raw, MidpointRounding.AwayFromZero);
-        if (rounded > 0 || raw <= 0)
-            return rounded.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return Math.Round(raw, 2, MidpointRounding.AwayFromZero)
-            .ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        var raw = bv * (decimal)factor;
+        var rounded = Math.Round(raw, decimals, MidpointRounding.AwayFromZero);
+        if (rounded == 0 && raw > 0 && decimals == 0)
+            rounded = Math.Round(raw, 2, MidpointRounding.AwayFromZero);
+        return rounded.ToString(decimals == 0 ? "0" : "0.##", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static readonly System.Text.RegularExpressions.Regex FormulaRx =
-        new(@"^ROUND\(\s*([A-Za-z])\d+\s*\*\s*([\d.]+)\s*,\s*\d+\s*\)$",
+        new(@"^ROUND\(\s*([A-Za-z])\d+\s*\*\s*([\d.]+)\s*,\s*(\d+)\s*\)$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase
             | System.Text.RegularExpressions.RegexOptions.Compiled);
 

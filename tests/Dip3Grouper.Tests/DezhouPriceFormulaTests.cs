@@ -258,22 +258,52 @@ public class DezhouPriceFormulaTests
     }
 
     [Fact]
-    public void 空价加收项_按计价说明的比例乘主项同档价()
+    public void 空价加收项_按计价说明的比例乘主项同档价且不舍入到元()
     {
         var s = NoteStore();
         var it = s.Items.First(i => i.Code == "011203000020001");
 
-        // 6×0.2=1.2→1；6×0.2→1；5.5×0.2=1.1→1
-        Assert.Equal("1", s.ResolvePrice(it, "price3"));
-        Assert.Equal("1", s.ResolvePrice(it, "price2"));
-        Assert.Equal("1", s.ResolvePrice(it, "price1"));
+        // 6×0.2=1.2；6×0.2=1.2；5.5×0.2=1.1 —— 保留到分，不能四舍五入成 1
+        Assert.Equal("1.2", s.ResolvePrice(it, "price3"));
+        Assert.Equal("1.2", s.ResolvePrice(it, "price2"));
+        Assert.Equal("1.1", s.ResolvePrice(it, "price1"));
 
         // 展示口径：必须是金额，不能还是空 / 「—」
-        Assert.Equal("1", s.PriceOf(it, "price3"));
+        Assert.Equal("1.2", s.PriceOf(it, "price3"));
         Assert.False(s.IsPending(it, s.PriceOf(it, "price3")));
         Assert.True(s.IsPending(it, ""));            // 原始串仍是空的 → 待换算态
         Assert.NotNull(s.PriceNote(it, "price3"));   // 要有「主项 × 比例」的悬停说明
         Assert.Contains("20%", s.PriceNote(it, "price3"));
+        Assert.Contains("→ 1.2", s.PriceNote(it, "price3"));
+    }
+
+    [Fact]
+    public void 空价加收项_低单价与半值均按分精确换算()
+    {
+        var s = new DezhouPriceStore();
+        s.Items.Clear();
+        s.Items.Add(Item("011202000010000", "注射费（普通注射）", "4", "3.5", "2"));
+        s.Items.Add(NoteAdd("011202000010001", "注射费（普通注射）-儿童（加收）", "加收比例20%。"));
+        s.Items.Add(Item("011202000020000", "主项乙", "7", "2.5", "0.3"));
+        s.Items.Add(NoteAdd("011202000020001", "加收乙", "加收比例20%。"));
+
+        // 4×0.2=0.8（不是 1），3.5×0.2=0.7（不是 1），2×0.2=0.4（不是 0）
+        Assert.Equal(("0.8", "0.7", "0.4"), s.ResolvePrices(s.Items[1]));
+        // 7×0.2=1.4（不是 1），2.5×0.2=0.5（不是 1 也不是 0），0.3×0.2=0.06
+        Assert.Equal(("1.4", "0.5", "0.06"), s.ResolvePrices(s.Items[3]));
+    }
+
+    [Fact]
+    public void 公式价_按公式自己的ROUND位数取整()
+    {
+        var s = new DezhouPriceStore();
+        s.Items.Clear();
+        s.Items.Add(Item("013310000050000", "主项", "7", "7", "7"));
+        s.Items.Add(Item("013310000050001", "公式0位", "ROUND(G1*0.2,0)", "", "", "add"));
+        s.Items.Add(Item("013310000050002", "公式2位", "ROUND(G1*0.2,2)", "", "", "add"));
+
+        Assert.Equal("1", s.ResolvePrice(s.Items[1], "price3"));    // 1.4 → ROUND(...,0) = 1
+        Assert.Equal("1.4", s.ResolvePrice(s.Items[2], "price3"));  // 1.4 → ROUND(...,2) = 1.4
     }
 
     [Fact]

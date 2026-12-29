@@ -4267,6 +4267,12 @@ exe/dll 构造增量包验证 `Prepare` 收数据拒私有、完整包收数据�
 - `DIP3-Desktop-delta-v1.5.16-to-v1.5.20-x64.zip` 994,192 B（`e924d5e0…8411`）/ `-x86.zip`
   982,225 B（`84452303…0680`）。
 
+**发布记录**：Gitee Release v1.5.20（id 1537247），上传前删掉 v1.5.18 四个附件腾出约 157.8 MB 配额，
+`master` = `6663325`；GitHub Release v1.5.20（id 502046985），`main` = `c2fa495`（经 API 单提交，
+diff 基取本地 `2a2ed1a`），八资产 digest 与本地一致；两处 `SHA256SUMS` 均含 v1.5.20 八条。
+`verify_update` 探针复跑 PASS（latest=v1.5.20、1.5.19 双架构命中对应增量包并校验下载、
+1.5.14 x86 退回完整包）。
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、

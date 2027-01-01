@@ -766,14 +766,14 @@ public partial class App : Application
     {
         try
         {
-            if (DataSeedClient.Missing().Count == 0) return;
+            if (DataSeedClient.NeedsRepair().Count == 0) return;
             await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
             if (main is null || !main.IsLoaded) return;
             var res = await DataSeedClient.EnsureMissingAsync().ConfigureAwait(true);
             if (res is { Ok: true, Applied.Count: > 0 })
             {
                 State.ReloadAll();
-                main.NotifyBalloon($"已补全缺失的业务数据：{string.Join("、", res.Applied)}");
+                main.NotifyBalloon($"已补全/修正业务数据：{string.Join("、", res.Applied)}");
             }
         }
         catch

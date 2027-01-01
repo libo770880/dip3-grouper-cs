@@ -6519,6 +6519,23 @@ internal static class SelfTest
             if (hit.Count < 4 || hit[0].Code != "013317000010000" || hit[0].Name != "心脏移植术")
                 throw new Exception($"按名称检索「心脏移植」结果不对：{hit.Count} 条，首条 {hit.FirstOrDefault()?.Code}");
 
+            // 文本一致性守门：32 号 PDF 坐标 span 折行曾把备注/项目名/类别拆乱（v1.5.21 按平铺原文重建）
+            var general = pay.Find("011101000010000") ?? throw new Exception("按编码查不到一般诊疗费");
+            if (general.Note != "一般诊疗费医保支付8元，输液疗程内复诊医保支付5元（仅限输液，其他的不可以收费）。村卫生室医保支付5元。")
+                throw new Exception($"一般诊疗费备注文字与 32 号原文不一致：{general.Note}");
+            var outpatient = pay.Find("011102020010000") ?? throw new Exception("按编码查不到门诊诊查费（普通门诊）");
+            if (outpatient.Note != "三级医院7元，二级医院6元，一级医院5.5元")
+                throw new Exception($"门诊诊查费备注文字与 32 号原文不一致：{outpatient.Note}");
+            string[] scramble = { "收费液疗程", "其他的不可以5元5", "医院医院", "元元", "三级医院元" };
+            foreach (var it in pay.Items)
+            {
+                foreach (var bad in scramble)
+                    if ((it.Note ?? "").Contains(bad) || (it.Name ?? "").Contains(bad))
+                        throw new Exception($"支付目录仍有折行错乱文字：{it.Code}/{it.Name}/{it.Note}");
+                if ((it.Name ?? "").Contains("—") || (it.Note ?? "").Contains("—"))
+                    throw new Exception($"支付目录残留页码残片：{it.Code}/{it.Name}/{it.Note}");
+            }
+
             // 双轨比对：与物价库按 15 位编码精确 join，互不覆盖，只把「口径不一致」单独列出
             var diff = pay.Compare(App.State.Dezhou.Items);
             if (diff.Matched != 3825 || diff.PayOnly.Count != 63 || diff.PriceOnly.Count != 55 || diff.Conflicts.Count != 160)

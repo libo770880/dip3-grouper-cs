@@ -51,6 +51,42 @@ public static class DataSeedClient
         return list;
     }
 
+    /// <summary>
+    /// 32 号目录早期按 PDF 字符坐标拆行留下的错乱文本特征（v1.5.21 已按平铺原文重建）。
+    /// 命中这些特征说明本机是旧版数据，可按官方仓库重拉修正（覆盖前自动备份）。
+    /// </summary>
+    private static readonly string[] KnownCorruptMarkers =
+    {
+        "收费液疗程内复诊", "其他的不可以5元5", "医院医院", "三级医院元"
+    };
+
+    /// <summary>含已知折行错乱文本、需要按官方仓库修正的白名单数据文件</summary>
+    public static List<DataFileSpec> Corrupted()
+    {
+        var list = new List<DataFileSpec>();
+        foreach (var spec in DataCatalog.Specs)
+        {
+            var path = DataCatalog.LocalPath(spec);
+            if (!File.Exists(path) || new FileInfo(path).Length == 0) continue;
+            string text;
+            try { text = File.ReadAllText(path, Encoding.UTF8); }
+            catch { continue; }
+            foreach (var marker in KnownCorruptMarkers)
+                if (text.Contains(marker, StringComparison.Ordinal))
+                {
+                    list.Add(spec);
+                    break;
+                }
+        }
+        return list;
+    }
+
+    /// <summary>需要处理的文件：缺失（补）+ 已知错乱（修正），去重</summary>
+    public static List<DataFileSpec> NeedsRepair()
+        => Missing().Concat(Corrupted())
+            .GroupBy(s => s.RelPath, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First()).ToList();
+
     /// <summary>某个数据文件的下载地址（先 Gitee contents API，再 GitHub contents API，末 GitHub raw）</summary>
     public static IEnumerable<string> Sources(string relPath)
     {
@@ -118,18 +154,19 @@ public static class DataSeedClient
     }
 
     /// <summary>
-    /// 补全本机缺失的业务数据文件。只下载缺失项，什么都不缺时直接返回（不发任何网络请求）。
-    /// 完成后由调用方触发 <c>AppState.ReloadAll()</c>。
+    /// 补全本机缺失、并修正已知折行错乱的业务数据文件。
+    /// 什么都不需要处理时直接返回（不发任何网络请求）；已有正常文件一律不覆盖，
+    /// 私有设置与 AI 配置永不触碰。完成后由调用方触发 <c>AppState.ReloadAll()</c>。
     /// </summary>
     public static async Task<DataApplyResult> EnsureMissingAsync(Action<int, string> progress = null,
         CancellationToken ct = default)
     {
         var result = new DataApplyResult();
-        var missing = Missing();
+        var missing = NeedsRepair();
         if (missing.Count == 0)
         {
             result.Ok = true;
-            result.Message = "业务数据文件齐全，无需补全。";
+            result.Message = "业务数据文件齐全，无需补全或修正。";
             return result;
         }
 
@@ -153,7 +190,7 @@ public static class DataSeedClient
             {
                 ct.ThrowIfCancellationRequested();
                 var spec = missing[i];
-                progress?.Invoke(5 + i * 70 / missing.Count, $"正在补全 {spec.Label}（{i + 1}/{missing.Count}）…");
+                progress?.Invoke(5 + i * 70 / missing.Count, $"正在补全/修正 {spec.Label}（{i + 1}/{missing.Count}）…");
 
                 if (!sums.TryGetValue(spec.RelPath, out var sum) || sum.Sha256 is not { Length: 64 })
                 {
@@ -211,12 +248,12 @@ public static class DataSeedClient
             result.BackupDir = outcome.BackupDir;
             result.Ok = result.Failed.Count == 0;
             result.Message = result.Ok
-                ? $"已从官方仓库补全 {result.Applied.Count} 个缺失数据文件。"
-                : $"补全 {result.Applied.Count} 个，失败 {result.Failed.Count} 个：" + string.Join("；", result.Failed);
+                ? $"已从官方仓库补全/修正 {result.Applied.Count} 个数据文件（旧文件已备份）。"
+                : $"补全/修正 {result.Applied.Count} 个，失败 {result.Failed.Count} 个：" + string.Join("；", result.Failed);
             AuditLog.Write(AuditAction.Update, "数据",
-                $"补全缺失数据文件 {result.Applied.Count} 个（官方仓库）",
+                $"补全/修正数据文件 {result.Applied.Count} 个（官方仓库）",
                 result.Ok, result.Ok ? null : string.Join("；", result.Failed));
-            progress?.Invoke(100, "补全完成");
+            progress?.Invoke(100, "补全/修正完成");
             return result;
         }
         catch (Exception e)

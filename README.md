@@ -4308,6 +4308,17 @@ diff 基取本地 `2a2ed1a`），八资产 digest 与本地一致；两处 `SHA2
 - 纯程序增量 `1.5.18-to-v1.5.21` x64 994,968 B（`f6eb564f…20c`）/ x86 982,972 B（`c381111a…00b6`）；
   `1.5.16-to-v1.5.21` x64 994,974 B（`26583ec2…f650`）/ x86 982,966 B（`9e54bfaa…9dc9`）。
 
+**端到端验证**（`_probe/verify_seed` 扩展）：临时 `DIP3_HOME` 先删 3 份 32/33 号数据补齐 3/3，
+再把旧版错乱 `dezhou-pay.json` 放回，验证 `Corrupted()` 命中、`EnsureMissingAsync()` 按官方仓库
+`SHA256SUMS` 重拉修正为 `01c0a5bc…1fac6`、旧文件备份到 `data\_backup\20270101-195910`、
+`settings.json` 与 `price-ai.json` 哨兵原样；`verify_update` 探针 PASS（latest=v1.5.21，
+1.5.20 双架构命中带数据增量并通过下载校验，1.5.14 x86 退整包）。
+
+**发布记录**：Gitee Release v1.5.21（id 1557419，删 v1.5.19 六附件腾约 152.5 MB 配额），
+`master` = `99372de`；GitHub Release v1.5.21（id 506426941），`main` = `b869292`（经 API 单提交，
+diff 基取本地 `7e50ad1`），十资产 digest 与本地一致；两处 `SHA256SUMS` 均含 v1.5.21 十条资产与
+新 `data/dezhou-pay.json` 条目。
+
 ## 10. HTTP 接口一览
 
 前台：`/api/group`、`/api/group-trace`（分组溯源，独立接口——见下）、`/api/batch`、`/api/batch-file`、`/api/batch-template`、
